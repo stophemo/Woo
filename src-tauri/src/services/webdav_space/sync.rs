@@ -8,8 +8,8 @@ use once_cell::sync::Lazy;
 
 use serde::{Deserialize, Serialize};
 use woo_sync_core::wire::{
-    validate_identifier, OperationKind, SyncData, SyncPulledOperation, SyncPushOperation,
-    SyncPushSummary,
+    validate_identifier, OperationKind, SyncData, SyncPushOperation, SyncPushSummary,
+    SyncPulledOperation,
 };
 
 use crate::db;
@@ -77,8 +77,8 @@ async fn write_remote_state(
         max_lamport: existing.max_lamport.max(local_max_lamport),
         updated_at: chrono::Utc::now().timestamp_millis(),
     };
-    let bytes =
-        serde_json::to_vec(&state).map_err(|error| format!("序列化空间状态失败：{error}"))?;
+    let bytes = serde_json::to_vec(&state)
+        .map_err(|error| format!("序列化空间状态失败：{error}"))?;
     store
         .put(&state_path(&identity.vault_id), &bytes, false)
         .await
@@ -91,13 +91,12 @@ async fn write_remote_state(
 static READY_ROOTS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 static READY_SHARDS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 
-async fn ensure_root_cached(store: &dyn RemoteStore, vault_id: &str) -> Result<String, String> {
+async fn ensure_root_cached(
+    store: &dyn RemoteStore,
+    vault_id: &str,
+) -> Result<String, String> {
     let root = ops_root(vault_id);
-    if READY_ROOTS
-        .lock()
-        .map(|set| set.contains(&root))
-        .unwrap_or(false)
-    {
+    if READY_ROOTS.lock().map(|set| set.contains(&root)).unwrap_or(false) {
         return Ok(root);
     }
     ensure_collection(store, &root)
@@ -115,17 +114,10 @@ async fn ensure_shard_cached(
     shard: &str,
 ) -> Result<(), String> {
     let path = format!("{root}/{shard}");
-    if READY_SHARDS
-        .lock()
-        .map(|set| set.contains(&path))
-        .unwrap_or(false)
-    {
+    if READY_SHARDS.lock().map(|set| set.contains(&path)).unwrap_or(false) {
         return Ok(());
     }
-    store
-        .mkcol(&path)
-        .await
-        .map_err(|error| error.to_string())?;
+    store.mkcol(&path).await.map_err(|error| error.to_string())?;
     if let Ok(mut set) = READY_SHARDS.lock() {
         set.insert(path);
     }
@@ -240,7 +232,10 @@ async fn list_remote_ops(
     vault_id: &str,
 ) -> Result<Vec<RemoteOpRef>, String> {
     let root = ops_root(vault_id);
-    let entries = store.list(&root).await.map_err(|error| error.to_string())?;
+    let entries = store
+        .list(&root)
+        .await
+        .map_err(|error| error.to_string())?;
     let mut ops = Vec::new();
     for entry in entries {
         if entry.is_dir {
@@ -270,32 +265,17 @@ async fn list_remote_ops(
     Ok(ops)
 }
 
-fn parse_operation(
-    bytes: &[u8],
-    vault_id: &str,
-    op_id: &str,
-) -> Result<WebdavOperationFile, String> {
-    let operation: WebdavOperationFile =
-        serde_json::from_slice(bytes).map_err(|error| format!("同步操作格式损坏：{error}"))?;
+fn parse_operation(bytes: &[u8], vault_id: &str, op_id: &str) -> Result<WebdavOperationFile, String> {
+    let operation: WebdavOperationFile = serde_json::from_slice(bytes)
+        .map_err(|error| format!("同步操作格式损坏：{error}"))?;
     operation.validate(vault_id, op_id)?;
     Ok(operation)
 }
 
 fn is_bad_operation_error(error: &str) -> bool {
-    [
-        "解密",
-        "密文",
-        "nonce",
-        "AAD",
-        "内容块",
-        "内容清单",
-        "校验",
-        "格式",
-        "无效",
-        "长度",
-    ]
-    .iter()
-    .any(|marker| error.contains(marker))
+    ["解密", "密文", "nonce", "AAD", "内容块", "内容清单", "校验", "格式", "无效", "长度"]
+        .iter()
+        .any(|marker| error.contains(marker))
 }
 
 async fn put_operation(
@@ -307,14 +287,17 @@ async fn put_operation(
     let shard = shard_for(&operation.op_id);
     ensure_shard_cached(store, &root, &shard).await?;
     let file = WebdavOperationFile::from_push(identity, operation);
-    let bytes =
-        serde_json::to_vec(&file).map_err(|error| format!("序列化同步操作失败：{error}"))?;
+    let bytes = serde_json::to_vec(&file)
+        .map_err(|error| format!("序列化同步操作失败：{error}"))?;
     let path = op_path(&identity.vault_id, &operation.op_id);
     match store.put(&path, &bytes, true).await {
         Ok(()) => Ok(()),
         Err(super::client::RemoteError::Conflict) => {
             // 幂等重试：已经存在且内容相同视为成功；不同则拒绝覆盖。
-            let existing = store.get(&path).await.map_err(|error| error.to_string())?;
+            let existing = store
+                .get(&path)
+                .await
+                .map_err(|error| error.to_string())?;
             if let Some(existing) = existing {
                 let existing = parse_operation(&existing, &identity.vault_id, &operation.op_id)?;
                 let expected = WebdavOperationFile::from_push(identity, operation);
@@ -341,7 +324,10 @@ async fn put_operation(
     }
 }
 
-async fn push_round(store: &dyn RemoteStore, identity: &WebDavIdentity) -> Result<usize, String> {
+async fn push_round(
+    store: &dyn RemoteStore,
+    identity: &WebDavIdentity,
+) -> Result<usize, String> {
     let vault_key = decode_vault_key(identity)?;
     let sync_identity = SyncIdentity {
         vault_id: &identity.vault_id,
@@ -375,14 +361,13 @@ async fn push_round(store: &dyn RemoteStore, identity: &WebDavIdentity) -> Resul
 }
 
 /// 读取远端最大 lamport 作为加入水印。
-pub async fn remote_max_lamport(store: &dyn RemoteStore, vault_id: &str) -> Result<i64, String> {
+pub async fn remote_max_lamport(
+    store: &dyn RemoteStore,
+    vault_id: &str,
+) -> Result<i64, String> {
     let mut max_lamport = 0i64;
     for op in list_remote_ops(store, vault_id).await? {
-        let Some(bytes) = store
-            .get(&op.path)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
+        let Some(bytes) = store.get(&op.path).await.map_err(|error| error.to_string())? else {
             continue;
         };
         match parse_operation(&bytes, vault_id, &op.op_id) {
@@ -398,7 +383,10 @@ pub async fn remote_max_lamport(store: &dyn RemoteStore, vault_id: &str) -> Resu
 }
 
 /// 加入空间时的 Lamport 水位：优先读 state.json，旧空间才回退逐条扫描。
-pub async fn remote_lamport_floor(store: &dyn RemoteStore, vault_id: &str) -> Result<i64, String> {
+pub async fn remote_lamport_floor(
+    store: &dyn RemoteStore,
+    vault_id: &str,
+) -> Result<i64, String> {
     if let Some(state) = read_remote_state(store, vault_id).await? {
         return Ok(state.max_lamport);
     }
@@ -430,11 +418,7 @@ async fn pull_remote_ops(
             break;
         }
         examined += 1;
-        let Some(bytes) = store
-            .get(&op.path)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
+        let Some(bytes) = store.get(&op.path).await.map_err(|error| error.to_string())? else {
             continue;
         };
         let operation = match parse_operation(&bytes, &identity.vault_id, &op.op_id) {
@@ -460,7 +444,11 @@ async fn pull_remote_ops(
         match db::with_db(|conn| store::apply_remote_page(conn, &sync_identity, &data)) {
             Ok(count) => pulled += count,
             Err(error) if is_bad_operation_error(&error) => {
-                log::warn!("[WebDAV] 跳过校验失败的操作 {}：{}", op.op_id, error);
+                log::warn!(
+                    "[WebDAV] 跳过校验失败的操作 {}：{}",
+                    op.op_id,
+                    error
+                );
                 db::with_db(|conn| store::mark_operation_processed(conn, &op.op_id))?;
             }
             Err(error) => return Err(error),
@@ -499,8 +487,9 @@ pub async fn sync_now(
 
     ensure_root_cached(store, &identity.vault_id).await?;
 
-    let first_success =
-        db::with_db(|conn| store::load_state(conn).map(|state| state.last_success_at.is_none()))?;
+    let first_success = db::with_db(|conn| {
+        store::load_state(conn).map(|state| state.last_success_at.is_none())
+    })?;
 
     // 先看门口牌子：没有变化就不列举 ops，省掉每轮的多次 PROPFIND。
     let remote_state = read_remote_state(store, &identity.vault_id).await?;
@@ -560,11 +549,7 @@ pub async fn sync_now(
 
     // 推送后更新门口牌子，让其他设备知道有新内容；旧空间第一次同步时也补上。
     if pushed > 0 || remote_state.is_none() {
-        let local_max = db::with_db(|conn| {
-            store::load_state(conn)
-                .map(|state| state.lamport)
-                .unwrap_or(0)
-        });
+        let local_max = db::with_db(|conn| store::load_state(conn).map(|state| state.lamport).unwrap_or(0));
         match write_remote_state(store, identity, remote_state.as_ref(), local_max).await {
             Ok(state) => {
                 let _ = db::with_db(|conn| {
@@ -637,9 +622,9 @@ mod integration_tests {
     use std::sync::{Mutex, MutexGuard, OnceLock};
 
     use super::*;
-    use crate::services::vault_sync::store as sync_store;
     use crate::services::webdav_space::client::test_support::MemoryRemote;
     use crate::services::webdav_space::identity;
+    use crate::services::vault_sync::store as sync_store;
     use woo_sync_core::crypto::{base64url_encode, random_vault_key};
 
     fn test_lock() -> MutexGuard<'static, ()> {
@@ -751,15 +736,10 @@ mod integration_tests {
         assert_eq!(state.seq, 1);
         assert_eq!(state.max_lamport, 10);
 
-        let read = read_remote_state(&remote, &vault_id)
-            .await
-            .unwrap()
-            .unwrap();
+        let read = read_remote_state(&remote, &vault_id).await.unwrap().unwrap();
         assert_eq!(read.max_lamport, 10);
 
-        let state = write_remote_state(&remote, &id, Some(&read), 5)
-            .await
-            .unwrap();
+        let state = write_remote_state(&remote, &id, Some(&read), 5).await.unwrap();
         assert_eq!(state.seq, 2);
         assert_eq!(state.max_lamport, 10);
     }
@@ -784,11 +764,13 @@ mod put_tests {
             ciphertext: base64url_encode(&[1u8; 32]),
             nonce: base64url_encode(&[2u8; 12]),
         };
-        ensure_root_cached(&remote, &identity.vault_id)
+        ensure_root_cached(&remote, &identity.vault_id).await.unwrap();
+        put_operation(&remote, &identity, &operation)
             .await
             .unwrap();
-        put_operation(&remote, &identity, &operation).await.unwrap();
-        put_operation(&remote, &identity, &operation).await.unwrap();
+        put_operation(&remote, &identity, &operation)
+            .await
+            .unwrap();
 
         let path = op_path(&identity.vault_id, &operation.op_id);
         let mut changed = WebdavOperationFile::from_push(&identity, &operation);
@@ -865,9 +847,7 @@ mod local_webdav_smoke {
         let pushed = sync_now(&client, &id_a).await.unwrap();
         assert!(pushed.pushed_count > 0);
         let devices = devices::list_devices(&client, &id_a).await.unwrap();
-        assert!(devices
-            .iter()
-            .any(|device| device.device_id == id_a.device_id));
+        assert!(devices.iter().any(|device| device.device_id == id_a.device_id));
         assert!(devices.iter().all(|device| device.is_current));
 
         crate::db::close_db();
@@ -880,23 +860,16 @@ mod local_webdav_smoke {
         assert!(pulled.pulled_count > 0);
         let devices = devices::list_devices(&client, &id_b).await.unwrap();
         assert_eq!(devices.len(), 2);
-        assert!(devices
-            .iter()
-            .any(|device| device.device_id == id_b.device_id && device.is_current));
+        assert!(devices.iter().any(|device| device.device_id == id_b.device_id && device.is_current));
         crate::db::with_db(|conn| {
             let content: String = conn
-                .query_row(
-                    "SELECT content FROM note_document WHERE id = 'doc-1'",
-                    [],
-                    |row| row.get(0),
-                )
+                .query_row("SELECT content FROM note_document WHERE id = 'doc-1'", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(content, "<p>hello</p>");
         });
 
         crate::db::with_db(|conn| {
-            conn.execute("DELETE FROM note_document WHERE id = 'doc-1'", [])
-                .unwrap();
+            conn.execute("DELETE FROM note_document WHERE id = 'doc-1'", []).unwrap();
         });
         sync_now(&client, &id_b).await.unwrap();
 
@@ -905,11 +878,7 @@ mod local_webdav_smoke {
         sync_now(&client, &id_a).await.unwrap();
         crate::db::with_db(|conn| {
             let count: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM note_document WHERE id = 'doc-1'",
-                    [],
-                    |row| row.get(0),
-                )
+                .query_row("SELECT COUNT(*) FROM note_document WHERE id = 'doc-1'", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(count, 0);
         });

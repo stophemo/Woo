@@ -1,6 +1,6 @@
 use crate::db::with_db;
-use crate::services::utils::strip_html;
 use crate::services::utils::{new_id, now_str, sha256};
+use crate::services::utils::strip_html;
 use rusqlite::params;
 use serde::Serialize;
 
@@ -28,11 +28,7 @@ fn build_preview(content: &Option<String>) -> Option<String> {
     }
     let plain = strip_html(html);
     let preview = plain.chars().take(80).collect::<String>();
-    if preview.is_empty() {
-        None
-    } else {
-        Some(preview)
-    }
+    if preview.is_empty() { None } else { Some(preview) }
 }
 
 fn map_version_row(row: &rusqlite::Row) -> rusqlite::Result<VersionDTO> {
@@ -268,26 +264,9 @@ pub fn save_manual(document_id: &str) -> Result<VersionDTO, String> {
 
     let max_no = find_max_version_no(document_id)?;
     let version_no = max_no + 1;
-    let (id, now) = insert_version(
-        document_id,
-        version_no,
-        title.clone(),
-        content.clone(),
-        Some(hash.clone()),
-        "manual",
-    )?;
+    let (id, now) = insert_version(document_id, version_no, title.clone(), content.clone(), Some(hash.clone()), "manual")?;
 
-    Ok(build_dto(
-        id,
-        document_id.to_string(),
-        version_no,
-        title,
-        content,
-        Some(hash),
-        "manual",
-        now.clone(),
-        now,
-    ))
+    Ok(build_dto(id, document_id.to_string(), version_no, title, content, Some(hash), "manual", now.clone(), now))
 }
 
 pub fn commit(document_id: &str, change_type: &str) -> Result<VersionDTO, String> {
@@ -311,26 +290,9 @@ pub fn commit(document_id: &str, change_type: &str) -> Result<VersionDTO, String
 
     let max_no = find_max_version_no(document_id)?;
     let version_no = max_no + 1;
-    let (id, now) = insert_version(
-        document_id,
-        version_no,
-        title.clone(),
-        content.clone(),
-        Some(hash.clone()),
-        normalized,
-    )?;
+    let (id, now) = insert_version(document_id, version_no, title.clone(), content.clone(), Some(hash.clone()), normalized)?;
 
-    Ok(build_dto(
-        id,
-        document_id.to_string(),
-        version_no,
-        title,
-        content,
-        Some(hash),
-        normalized,
-        now.clone(),
-        now,
-    ))
+    Ok(build_dto(id, document_id.to_string(), version_no, title, content, Some(hash), normalized, now.clone(), now))
 }
 
 pub fn restore(document_id: &str, version_no: i32) -> Result<(), String> {
@@ -365,18 +327,17 @@ pub fn restore(document_id: &str, version_no: i32) -> Result<(), String> {
 pub fn compact_history(document_id: &str, max_versions: i32) -> Result<i32, String> {
     let now = now_str();
     with_db(|db| {
-        let count = db
-            .execute(
-                "UPDATE note_document_version SET deleted = 2, update_time = ?1 \
+        let count = db.execute(
+            "UPDATE note_document_version SET deleted = 2, update_time = ?1 \
              WHERE document_id = ?2 AND deleted = 0 \
              AND version_no NOT IN ( \
                  SELECT version_no FROM note_document_version \
                  WHERE document_id = ?2 AND deleted = 0 \
                  ORDER BY version_no DESC LIMIT ?3 \
              )",
-                params![now, document_id, max_versions],
-            )
-            .map_err(|e| e.to_string())?;
+            params![now, document_id, max_versions],
+        )
+        .map_err(|e| e.to_string())?;
         Ok(count as i32)
     })
 }

@@ -10,10 +10,7 @@ pub fn version_list(document_id: String) -> CommandResult<Vec<version_service::V
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "versionGet")]
-pub fn version_get(
-    document_id: String,
-    version_no: i32,
-) -> CommandResult<version_service::VersionDTO> {
+pub fn version_get(document_id: String, version_no: i32) -> CommandResult<version_service::VersionDTO> {
     match version_service::get_version(&document_id, version_no) {
         Ok(data) => CommandResult::success(data),
         Err(msg) => CommandResult::error(&msg),
@@ -29,10 +26,7 @@ pub fn version_save_manual(document_id: String) -> CommandResult<version_service
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "versionCommit")]
-pub fn version_commit(
-    document_id: String,
-    change_type: String,
-) -> CommandResult<version_service::VersionDTO> {
+pub fn version_commit(document_id: String, change_type: String) -> CommandResult<version_service::VersionDTO> {
     match version_service::commit(&document_id, &change_type) {
         Ok(data) => CommandResult::success(data),
         Err(msg) => CommandResult::error(&msg),

@@ -405,7 +405,9 @@ pub fn list_trash(
 
 fn render_content(html: &str, format: ContentFormat) -> Result<String, ToolError> {
     match format {
-        ContentFormat::Markdown => convert::html_to_markdown(html).map_err(ToolError::Internal),
+        ContentFormat::Markdown => {
+            convert::html_to_markdown(html).map_err(ToolError::Internal)
+        }
         ContentFormat::Html => Ok(html.to_string()),
     }
 }
@@ -574,7 +576,9 @@ pub fn create_note(
             .map_err(|error| ToolError::Internal(format!("{INTERNAL_ERROR}: {error}")))?;
         match deleted {
             None => return Err(ToolError::NotFound("目录不存在".to_string())),
-            Some(value) if value != 0 => return Err(ToolError::NotFound("目录不存在".to_string())),
+            Some(value) if value != 0 => {
+                return Err(ToolError::NotFound("目录不存在".to_string()))
+            }
             Some(_) if locked_folders.contains(folder_id) => {
                 return Err(ToolError::Locked("目录已锁定，无法新建文稿".to_string()))
             }
@@ -986,7 +990,9 @@ pub fn rename_folder(
             .map_err(|error| ToolError::Internal(format!("{INTERNAL_ERROR}: {error}")))?;
         match deleted {
             None => return Err(ToolError::NotFound("目录不存在".to_string())),
-            Some(value) if value != 0 => return Err(ToolError::NotFound("目录不存在".to_string())),
+            Some(value) if value != 0 => {
+                return Err(ToolError::NotFound("目录不存在".to_string()))
+            }
             Some(_) if locked_folders.contains(folder_id) => {
                 return Err(ToolError::Locked("目录已锁定".to_string()))
             }

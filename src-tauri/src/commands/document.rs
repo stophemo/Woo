@@ -9,9 +9,7 @@ pub struct ReorderDocItem {
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "documentListByFolder")]
-pub fn document_list_by_folder(
-    folder_id: String,
-) -> CommandResult<Vec<document_service::DocumentDTO>> {
+pub fn document_list_by_folder(folder_id: String) -> CommandResult<Vec<document_service::DocumentDTO>> {
     match document_service::list_by_folder(&folder_id) {
         Ok(data) => CommandResult::success(data),
         Err(msg) => CommandResult::error(&msg),
@@ -59,10 +57,7 @@ pub fn document_get(id: String) -> CommandResult<document_service::DocumentDTO> 
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "documentCreate")]
-pub fn document_create(
-    title: String,
-    folder_id: String,
-) -> CommandResult<document_service::DocumentDTO> {
+pub fn document_create(title: String, folder_id: String) -> CommandResult<document_service::DocumentDTO> {
     match document_service::create(&folder_id, &title, None) {
         Ok(data) => CommandResult::success(data),
         Err(msg) => CommandResult::error(&msg),

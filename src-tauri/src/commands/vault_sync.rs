@@ -65,7 +65,9 @@ pub async fn vault_sync_begin_join(
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "vaultSyncPollJoin")]
-pub async fn vault_sync_poll_join(pairing_id: String) -> CommandResult<vault_sync::JoinPollView> {
+pub async fn vault_sync_poll_join(
+    pairing_id: String,
+) -> CommandResult<vault_sync::JoinPollView> {
     match vault_sync::poll_join(&pairing_id).await {
         Ok(view) => CommandResult::success(view),
         Err(message) => CommandResult::error(&message),

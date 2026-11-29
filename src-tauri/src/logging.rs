@@ -26,9 +26,7 @@ static FILE_SINK: Lazy<FileSink> = Lazy::new(|| FileSink {
 });
 
 fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    mutex
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// 指向数据目录下的日志文件；应在解析出数据目录后调用一次。
@@ -132,10 +130,11 @@ impl Log for TeeLogger {
 
 /// 安装全局 logger。重复调用是安全的（只有第一次生效）。
 pub fn init() {
-    let console =
-        env_logger::Builder::from_env(env_logger::Env::default().filter_or("WOO_LOG", "info"))
-            .format_timestamp_secs()
-            .build();
+    let console = env_logger::Builder::from_env(
+        env_logger::Env::default().filter_or("WOO_LOG", "info"),
+    )
+    .format_timestamp_secs()
+    .build();
 
     let max_level = console.filter();
     // 先装 logger 再设全局最大级别，避免被 set_boxed_logger 的默认值覆盖。

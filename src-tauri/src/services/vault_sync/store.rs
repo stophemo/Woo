@@ -6,9 +6,9 @@ use woo_sync_core::crypto::{
     aes256_gcm_open, aes256_gcm_seal, chunk_aad_canonical, sync_aad_canonical,
 };
 use woo_sync_core::wire::{
-    decode_entity, document_entity_id, encode_entity, folder_entity_id, ChunkRef, DocumentPayload,
-    EncryptedEnvelope, FolderPayload, OperationKind, SyncEntity, SyncPulledOperation,
-    SyncPushOperation, TombstonePayload, MAX_DOCUMENT_BYTES,
+    decode_entity, document_entity_id, encode_entity, folder_entity_id, ChunkRef,
+    DocumentPayload, EncryptedEnvelope, FolderPayload, OperationKind, SyncEntity,
+    SyncPulledOperation, SyncPushOperation, TombstonePayload, MAX_DOCUMENT_BYTES,
 };
 use woo_sync_core::SyncData;
 
@@ -89,7 +89,11 @@ pub fn set_binding(
     device_id: &str,
     reset_cursor: bool,
 ) -> Result<(), String> {
-    let cursor = if reset_cursor { "0" } else { "cursor" };
+    let cursor = if reset_cursor {
+        "0"
+    } else {
+        "cursor"
+    };
     conn.execute(
         &format!(
             "UPDATE vault_sync_state
@@ -252,12 +256,7 @@ pub fn cleanup_expired_deletes(conn: &Connection) -> Result<usize, String> {
     let now = chrono::Utc::now().with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap());
     if let Some(last) = get_meta(conn, "vault_sync_last_cleanup") {
         if let Ok(last_at) = chrono::NaiveDateTime::parse_from_str(&last, "%Y-%m-%dT%H:%M:%S") {
-            if now
-                .naive_local()
-                .signed_duration_since(last_at)
-                .num_seconds()
-                < 3600
-            {
+            if now.naive_local().signed_duration_since(last_at).num_seconds() < 3600 {
                 return Ok(0);
             }
         }
@@ -529,10 +528,8 @@ fn prepare_document(
     let chunks = chunk_content(&row.content);
     let old_manifest = load_chunk_manifest(conn, id);
     let new_refs: Vec<ChunkRef> = chunks.iter().map(Chunk::to_ref).collect();
-    let old_hashes: std::collections::HashSet<&str> = old_manifest
-        .iter()
-        .map(|chunk| chunk.hash.as_str())
-        .collect();
+    let old_hashes: std::collections::HashSet<&str> =
+        old_manifest.iter().map(|chunk| chunk.hash.as_str()).collect();
 
     let mut enqueued = 0usize;
     for chunk in &chunks {
@@ -546,8 +543,8 @@ fn prepare_document(
     // 正文清单本身按 120 个块一组再打包成分片，文档操作只引用少量分片哈希。
     let mut manifest_refs: Vec<ChunkRef> = Vec::new();
     for group in new_refs.chunks(MANIFEST_FANOUT) {
-        let json =
-            serde_json::to_vec(group).map_err(|error| format!("编码内容清单失败：{error}"))?;
+        let json = serde_json::to_vec(group)
+            .map_err(|error| format!("编码内容清单失败：{error}"))?;
         let block = chunk_bytes(&json)?;
         if !chunk_op_exists(conn, &block)? {
             enqueue_chunk(conn, identity, &block)?;
@@ -739,8 +736,8 @@ fn save_chunk_manifest(
     document_id: &str,
     refs: &[ChunkRef],
 ) -> Result<(), String> {
-    let json =
-        serde_json::to_string(refs).map_err(|error| format!("保存内容块清单失败：{error}"))?;
+    let json = serde_json::to_string(refs)
+        .map_err(|error| format!("保存内容块清单失败：{error}"))?;
     conn.execute(
         "INSERT INTO vault_sync_chunk_refs(document_id, manifest_json, updated_at)
          VALUES (?1, ?2, ?3)
@@ -868,9 +865,13 @@ pub fn apply_remote_page(
         advance_lamport(&tx, operation.lamport)?;
         let entity = decrypt_entity_op(identity, operation)?;
         let outcome = match entity {
-            SyncEntity::Document(payload) => apply_document(&tx, identity, operation, &payload)?,
+            SyncEntity::Document(payload) => {
+                apply_document(&tx, identity, operation, &payload)?
+            }
             SyncEntity::Folder(payload) => apply_folder(&tx, identity, operation, &payload)?,
-            SyncEntity::Tombstone(payload) => apply_tombstone(&tx, identity, operation, &payload)?,
+            SyncEntity::Tombstone(payload) => {
+                apply_tombstone(&tx, identity, operation, &payload)?
+            }
         };
         if outcome == ApplyOutcome::Deferred {
             save_deferred_document(&tx, operation)?;
@@ -975,10 +976,7 @@ fn apply_folder(
     // 如果新 parent 会回到自己或自己的子树，确定性地把 parent 置空。
     let parent_id = match &payload.parent_id {
         Some(value) if folder_parent_would_cycle(conn, &payload.id, value)? => {
-            log::warn!(
-                "[VaultSync] 目录 {} 的父级会形成环，已置为根目录",
-                payload.id
-            );
+            log::warn!("[VaultSync] 目录 {} 的父级会形成环，已置为根目录", payload.id);
             None
         }
         value => value.clone(),
@@ -1161,11 +1159,7 @@ fn create_document_conflict_copy(
     mark_pending(conn, &document_entity_id(&new_id), ENTITY_DOCUMENT)?;
     remove_unsent_entity_ops(conn, entity_id)?;
     clear_pending_entity(conn, entity_id)?;
-    log::info!(
-        "[VaultSync] 文稿 {} 冲突，已生成本地副本 {}",
-        row.id,
-        new_id
-    );
+    log::info!("[VaultSync] 文稿 {} 冲突，已生成本地副本 {}", row.id, new_id);
     Ok(Some(new_id))
 }
 
@@ -1267,7 +1261,11 @@ pub fn has_pending_local_change(conn: &Connection, entity_id: &str) -> Result<bo
     Ok(pending)
 }
 
-fn mark_pending(conn: &Connection, entity_id: &str, entity_type: &str) -> Result<(), String> {
+fn mark_pending(
+    conn: &Connection,
+    entity_id: &str,
+    entity_type: &str,
+) -> Result<(), String> {
     conn.execute(
         "INSERT INTO vault_sync_pending_entities(entity_id, entity_type, changed_at)
          VALUES (?1, ?2, ?3)
@@ -1373,8 +1371,8 @@ fn assemble_document_content(
     if bytes.len() as u64 != payload.content_plain_bytes {
         return Err("同步文稿总长度与清单不一致".to_string());
     }
-    let content =
-        String::from_utf8(bytes).map_err(|_| "同步文稿不是有效的 UTF-8 文本".to_string())?;
+    let content = String::from_utf8(bytes)
+        .map_err(|_| "同步文稿不是有效的 UTF-8 文本".to_string())?;
     Ok(Some((content, refs)))
 }
 
@@ -1671,7 +1669,7 @@ struct FolderRow {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use woo_sync_core::wire::{SyncData, SyncPushSummary};
+    use woo_sync_core::wire::{SyncPushSummary, SyncData};
 
     const KEY: [u8; 32] = [7u8; 32];
 
@@ -1796,11 +1794,9 @@ mod tests {
         assert_eq!(title, "标题");
         assert_eq!(content, "<p>正文</p>".repeat(4000));
         let folder: String = target
-            .query_row(
-                "SELECT name FROM note_folder WHERE id = 'folder-1'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT name FROM note_folder WHERE id = 'folder-1'", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(folder, "测试目录");
 
@@ -1948,11 +1944,9 @@ mod tests {
         apply_remote_page(&target, &target_identity, &data).unwrap();
 
         let original: String = target
-            .query_row(
-                "SELECT content FROM note_document WHERE id = 'doc-1'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT content FROM note_document WHERE id = 'doc-1'", [], |row| {
+                row.get(0)
+            })
             .unwrap();
         assert_eq!(original, "<p>正文</p>".repeat(4000));
 
@@ -1968,3 +1962,4 @@ mod tests {
         assert_eq!(copy_content, "<p>本地正文</p>");
     }
 }
+

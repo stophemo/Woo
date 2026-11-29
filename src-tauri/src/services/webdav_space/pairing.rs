@@ -18,7 +18,9 @@ use crate::db;
 
 use super::account::WebDavAccount;
 use super::client::{ensure_collection, RemoteStore};
-use super::identity::{self, decode_vault_key, space_fingerprint, WebDavIdentity};
+use super::identity::{
+    self, decode_vault_key, space_fingerprint, WebDavIdentity,
+};
 
 pub const PAIRING_ROOT: &str = "v1/pairing";
 // 首次配对要填账号、切设备、核对设备名，5 分钟太容易过期；
@@ -48,6 +50,7 @@ impl PairingKind {
             Self::Approval => "approval",
         }
     }
+
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -393,7 +396,10 @@ fn validate_file(
     Ok(())
 }
 
-async fn read_file(store: &dyn RemoteStore, path: &str) -> Result<Option<PairingFile>, String> {
+async fn read_file(
+    store: &dyn RemoteStore,
+    path: &str,
+) -> Result<Option<PairingFile>, String> {
     let Some(bytes) = store.get(path).await.map_err(|error| error.to_string())? else {
         return Ok(None);
     };
@@ -408,7 +414,8 @@ async fn write_file(
     file: &PairingFile,
     if_none_match: bool,
 ) -> Result<(), String> {
-    let bytes = serde_json::to_vec(file).map_err(|error| format!("序列化配对文件失败：{error}"))?;
+    let bytes = serde_json::to_vec(file)
+        .map_err(|error| format!("序列化配对文件失败：{error}"))?;
     ensure_collection(store, PAIRING_ROOT)
         .await
         .map_err(|error| error.to_string())?;
@@ -418,7 +425,11 @@ async fn write_file(
         .map_err(|error| error.to_string())
 }
 
-async fn delete_paths(store: &dyn RemoteStore, obs: &dyn ObservationStore, paths: &[String]) {
+async fn delete_paths(
+    store: &dyn RemoteStore,
+    obs: &dyn ObservationStore,
+    paths: &[String],
+) {
     let mut seen = HashSet::new();
     for path in paths {
         if !seen.insert(path.clone()) {
@@ -494,9 +505,7 @@ where
 }
 
 fn offer_host_session(pairing_id: &str) -> Option<PairingSession> {
-    session_for(pairing_id, |session| {
-        matches!(session, PairingSession::OfferHost { .. })
-    })
+    session_for(pairing_id, |session| matches!(session, PairingSession::OfferHost { .. }))
 }
 
 fn guest_session(pairing_id: &str) -> Option<PairingSession> {
@@ -509,9 +518,7 @@ fn guest_session(pairing_id: &str) -> Option<PairingSession> {
 }
 
 fn join_host_session(pairing_id: &str) -> Option<PairingSession> {
-    session_for(pairing_id, |session| {
-        matches!(session, PairingSession::JoinHost { .. })
-    })
+    session_for(pairing_id, |session| matches!(session, PairingSession::JoinHost { .. }))
 }
 
 fn set_session(session: PairingSession) -> Result<(), String> {
@@ -802,14 +809,16 @@ pub async fn offer_status(
             return Err("认领文件缺少设备信息".to_string());
         }
         if let Some(existing) = claimed_public {
-            if *existing != public
-                || claimed_device.as_ref().map(|p| &p.device_id) != Some(&file.device_id)
-            {
+            if *existing != public || claimed_device.as_ref().map(|p| &p.device_id) != Some(&file.device_id) {
                 return Err("配对码已被另一台设备认领，请重新生成".to_string());
             }
         }
         let session_key = keypair.session_key(pairing_secret, pairing_id, &public)?;
-        let code = pairing_verification_code(&session_key, &keypair.public_key_bytes(), &public);
+        let code = pairing_verification_code(
+            &session_key,
+            &keypair.public_key_bytes(),
+            &public,
+        );
         *claimed_public = Some(public);
         *claimed_device = Some(peer_from_file(&file));
         *verification_code = Some(code);
@@ -844,7 +853,8 @@ pub async fn approve_offer(
     store: &dyn RemoteStore,
     obs: &dyn ObservationStore,
 ) -> Result<PairingStatusView, String> {
-    let session = offer_host_session(pairing_id).ok_or_else(|| "配对会话不存在".to_string())?;
+    let session = offer_host_session(pairing_id)
+        .ok_or_else(|| "配对会话不存在".to_string())?;
     if now_ms() >= session.expires_at() {
         return Err("配对码已过期，请重新生成".to_string());
     }
@@ -863,9 +873,7 @@ pub async fn approve_offer(
         return Err("当前配对角色不支持该操作".to_string());
     };
     let public = claimed_public.ok_or_else(|| "新设备还没有输入配对码".to_string())?;
-    let peer = claimed_device
-        .clone()
-        .ok_or_else(|| "认领文件缺少设备信息".to_string())?;
+    let peer = claimed_device.clone().ok_or_else(|| "认领文件缺少设备信息".to_string())?;
     let claim_path = pairing_path(&claim_name(pairing_id));
     let claim = read_file(store, &claim_path)
         .await?
@@ -876,7 +884,12 @@ pub async fn approve_offer(
     }
     let vault_key = decode_vault_key(identity)?;
     let session_key = keypair.session_key(pairing_secret, pairing_id, &public)?;
-    let envelope = seal_pairing_vault_key(&vault_key, &session_key, pairing_id, &claim.device_id)?;
+    let envelope = seal_pairing_vault_key(
+        &vault_key,
+        &session_key,
+        pairing_id,
+        &claim.device_id,
+    )?;
     let now = now_ms();
     let approval_path = pairing_path(&approval_name(pairing_id));
     let approval = PairingFile {
@@ -897,7 +910,14 @@ pub async fn approve_offer(
     };
     write_file(store, &approval_path, &approval, false).await?;
     // 保留 approval 给新设备读取；清理 offer/claim。
-    cleanup_pairing_id(store, obs, pairing_id, written, &[approval_path.clone()]).await;
+    cleanup_pairing_id(
+        store,
+        obs,
+        pairing_id,
+        written,
+        &[approval_path.clone()],
+    )
+    .await;
     drop_session(pairing_id, 1);
     Ok(status_view(
         pairing_id,
@@ -935,8 +955,11 @@ pub async fn find_offer_and_claim(
     let device_name = identity::sanitize_device_name(device_name);
     let platform = crate::services::vault_sync::config::platform_name().to_string();
     let session_key = keypair.session_key(&pairing_secret, &pairing_id, &host_public)?;
-    let verification_code =
-        pairing_verification_code(&session_key, &host_public, &keypair.public_key_bytes());
+    let verification_code = pairing_verification_code(
+        &session_key,
+        &host_public,
+        &keypair.public_key_bytes(),
+    );
     let claim_path = pairing_path(&claim_name(&pairing_id));
     let claim = PairingFile {
         protocol_version: 1,
@@ -993,8 +1016,8 @@ pub async fn join_status(
     store: &dyn RemoteStore,
     obs: &dyn ObservationStore,
 ) -> Result<PairingStatusView, String> {
-    let mut session =
-        guest_session(pairing_id).ok_or_else(|| "配对会话不存在，请重新输入配对码".to_string())?;
+    let mut session = guest_session(pairing_id)
+        .ok_or_else(|| "配对会话不存在，请重新输入配对码".to_string())?;
     let expires_at = session.expires_at();
     if now_ms() >= expires_at {
         let written = session.written().to_vec();
@@ -1056,7 +1079,8 @@ pub async fn join_status(
             if approval.claimed_device_id != *device_id {
                 return Err("批准文件不是发给本设备的，已拒绝".to_string());
             }
-            let approver_public = validate_public(&approval.approver_public_key, "批准设备公钥")?;
+            let approver_public =
+                validate_public(&approval.approver_public_key, "批准设备公钥")?;
             if approver_public != *offer_public {
                 return Err("批准设备公钥与配对发起设备不一致，已拒绝".to_string());
             }
@@ -1099,9 +1123,7 @@ pub async fn join_status(
             ..
         } => {
             if pending_identity.is_some() {
-                let info = resolve
-                    .as_ref()
-                    .ok_or_else(|| "缺少批准设备信息".to_string())?;
+                let info = resolve.as_ref().ok_or_else(|| "缺少批准设备信息".to_string())?;
                 return Ok(status_view(
                     pairing_id,
                     "ready",
@@ -1134,7 +1156,8 @@ pub async fn join_status(
                 if resolve_file.vault_id.is_empty() {
                     return Err("resolve 文件缺少同步空间 ID".to_string());
                 }
-                let session_key = keypair.session_key(join_secret, pairing_id, &approver_public)?;
+                let session_key =
+                    keypair.session_key(join_secret, pairing_id, &approver_public)?;
                 let code = pairing_verification_code(
                     &session_key,
                     &approver_public,
@@ -1148,11 +1171,10 @@ pub async fn join_status(
                     verification_code: code,
                 });
             }
-            let info = resolve
-                .as_ref()
-                .ok_or_else(|| "缺少批准设备信息".to_string())?;
+            let info = resolve.as_ref().ok_or_else(|| "缺少批准设备信息".to_string())?;
             let approval_path = pairing_path(&approval_name(pairing_id));
-            let Some((approval, _)) = observe_single_file(store, obs, &approval_path).await? else {
+            let Some((approval, _)) = observe_single_file(store, obs, &approval_path).await?
+            else {
                 let view = status_view(
                     pairing_id,
                     "resolved",
@@ -1172,7 +1194,8 @@ pub async fn join_status(
             if approval.claimed_device_id != *device_id {
                 return Err("批准文件不是发给本设备的，已拒绝".to_string());
             }
-            let approver_public = validate_public(&approval.approver_public_key, "批准设备公钥")?;
+            let approver_public =
+                validate_public(&approval.approver_public_key, "批准设备公钥")?;
             if approver_public != info.approver_public {
                 return Err("批准设备公钥与 resolve 不一致，已拒绝".to_string());
             }
@@ -1209,7 +1232,8 @@ pub async fn join_status(
 
 /// 读取已解封的待加入身份和用户选择的数据基准，不做任何落盘/清理。
 pub fn pending_join(pairing_id: &str) -> Result<PendingJoin, String> {
-    let session = guest_session(pairing_id).ok_or_else(|| "配对会话不存在".to_string())?;
+    let session = guest_session(pairing_id)
+        .ok_or_else(|| "配对会话不存在".to_string())?;
     if now_ms() >= session.expires_at() {
         return Err("配对码已过期，请重新生成".to_string());
     }
@@ -1253,7 +1277,8 @@ pub async fn finish_join(
     store: &dyn RemoteStore,
     obs: &dyn ObservationStore,
 ) -> Result<(), String> {
-    let session = guest_session(pairing_id).ok_or_else(|| "配对会话不存在".to_string())?;
+    let session = guest_session(pairing_id)
+        .ok_or_else(|| "配对会话不存在".to_string())?;
     let role = session.role();
     cleanup_pairing_id(store, obs, pairing_id, session.written(), &[]).await;
     drop_session(pairing_id, role);
@@ -1323,7 +1348,8 @@ pub async fn find_join_and_resolve(
     store: &dyn RemoteStore,
     obs: &dyn ObservationStore,
 ) -> Result<PairingStatusView, String> {
-    let (join, expires_at) = find_unique_pairing_file(store, obs, PairingKind::Join, code).await?;
+    let (join, expires_at) =
+        find_unique_pairing_file(store, obs, PairingKind::Join, code).await?;
     let pairing_id = join.pairing_id.clone();
     let join_public = validate_public(&join.joiner_public_key, "新设备公钥")?;
     let join_secret = validate_secret(&join.join_secret, "加入密钥")?;
@@ -1332,8 +1358,11 @@ pub async fn find_join_and_resolve(
     }
     let keypair = PairingKeyPair::generate()?;
     let session_key = keypair.session_key(&join_secret, &pairing_id, &join_public)?;
-    let verification_code =
-        pairing_verification_code(&session_key, &keypair.public_key_bytes(), &join_public);
+    let verification_code = pairing_verification_code(
+        &session_key,
+        &keypair.public_key_bytes(),
+        &join_public,
+    );
     let path = pairing_path(&resolve_name(&pairing_id));
     let resolve = PairingFile {
         protocol_version: 1,
@@ -1378,7 +1407,8 @@ pub async fn approve_join(
     store: &dyn RemoteStore,
     obs: &dyn ObservationStore,
 ) -> Result<PairingStatusView, String> {
-    let session = join_host_session(pairing_id).ok_or_else(|| "配对会话不存在".to_string())?;
+    let session = join_host_session(pairing_id)
+        .ok_or_else(|| "配对会话不存在".to_string())?;
     if now_ms() >= session.expires_at() {
         return Err("配对码已过期，请重新输入".to_string());
     }
@@ -1398,8 +1428,12 @@ pub async fn approve_join(
     };
     let vault_key = decode_vault_key(identity)?;
     let session_key = keypair.session_key(join_secret, pairing_id, join_public)?;
-    let envelope =
-        seal_pairing_vault_key(&vault_key, &session_key, pairing_id, &join_device.device_id)?;
+    let envelope = seal_pairing_vault_key(
+        &vault_key,
+        &session_key,
+        pairing_id,
+        &join_device.device_id,
+    )?;
     let approval_path = pairing_path(&approval_name(pairing_id));
     let approval = PairingFile {
         protocol_version: 1,
@@ -1418,7 +1452,14 @@ pub async fn approve_join(
         ..PairingFile::default()
     };
     write_file(store, &approval_path, &approval, false).await?;
-    cleanup_pairing_id(store, obs, pairing_id, written, &[approval_path]).await;
+    cleanup_pairing_id(
+        store,
+        obs,
+        pairing_id,
+        written,
+        &[approval_path],
+    )
+    .await;
     drop_session(pairing_id, 3);
     Ok(status_view(
         pairing_id,
@@ -1454,14 +1495,7 @@ pub async fn cleanup_expired(
             Ok(Some(file)) if file.protocol_version == 1 => file,
             _ => continue,
         };
-        if validate_file(
-            &file,
-            parsed.kind,
-            &parsed.pairing_id,
-            parsed.short_code.as_deref(),
-        )
-        .is_err()
-        {
+        if validate_file(&file, parsed.kind, &parsed.pairing_id, parsed.short_code.as_deref()).is_err() {
             continue;
         }
         let first_seen = obs.first_seen(&path, now)?;
@@ -1549,36 +1583,31 @@ pub(crate) mod tests {
         let host = identity::create_identity("Host").unwrap();
 
         let offer = start_offer(&account, &host, &remote).await.unwrap();
-        let guest =
-            find_offer_and_claim(&account, &offer.short_code, "Guest", false, &remote, &obs)
-                .await
-                .unwrap();
+        let guest = find_offer_and_claim(
+            &account,
+            &offer.short_code,
+            "Guest",
+            false,
+            &remote,
+            &obs,
+        )
+        .await
+        .unwrap();
         assert_eq!(guest.status, "claimed");
         assert!(guest.verification_code.is_some());
 
-        let host_status = offer_status(&offer.pairing_id, &remote, &obs)
-            .await
-            .unwrap();
+        let host_status = offer_status(&offer.pairing_id, &remote, &obs).await.unwrap();
         assert_eq!(host_status.status, "claimed");
         assert_eq!(host_status.verification_code, guest.verification_code);
-        assert_eq!(
-            host_status.vault_id.as_deref(),
-            Some(host.vault_id.as_str())
-        );
+        assert_eq!(host_status.vault_id.as_deref(), Some(host.vault_id.as_str()));
 
         let waiting = join_status(&offer.pairing_id, &remote, &obs).await.unwrap();
         assert_eq!(waiting.status, "claimed");
 
-        approve_offer(&offer.pairing_id, &remote, &obs)
-            .await
-            .unwrap();
+        approve_offer(&offer.pairing_id, &remote, &obs).await.unwrap();
         let files = remote.files.lock().unwrap();
-        assert!(files
-            .keys()
-            .any(|path| path.ends_with(&approval_name(&offer.pairing_id))));
-        assert!(!files
-            .keys()
-            .any(|path| path.ends_with(&offer_name(&offer.short_code, &offer.pairing_id))));
+        assert!(files.keys().any(|path| path.ends_with(&approval_name(&offer.pairing_id))));
+        assert!(!files.keys().any(|path| path.ends_with(&offer_name(&offer.short_code, &offer.pairing_id))));
         drop(files);
         let ready = join_status(&offer.pairing_id, &remote, &obs).await.unwrap();
         assert_eq!(ready.status, "ready");
@@ -1637,9 +1666,15 @@ pub(crate) mod tests {
         assert!(waiting.verification_code.is_none());
         remote.delete(&approval_path).await.unwrap();
 
-        let host_view = find_join_and_resolve(&account, &host, &join.short_code, &remote, &obs)
-            .await
-            .unwrap();
+        let host_view = find_join_and_resolve(
+            &account,
+            &host,
+            &join.short_code,
+            &remote,
+            &obs,
+        )
+        .await
+        .unwrap();
         assert_eq!(host_view.status, "claimed");
         let resolved = join_status(&join.pairing_id, &remote, &obs).await.unwrap();
         assert_eq!(resolved.status, "resolved");
@@ -1697,9 +1732,7 @@ pub(crate) mod tests {
         find_offer_and_claim(&account, &offer.short_code, "Guest", false, &remote, &obs)
             .await
             .unwrap();
-        offer_status(&offer.pairing_id, &remote, &obs)
-            .await
-            .unwrap();
+        offer_status(&offer.pairing_id, &remote, &obs).await.unwrap();
 
         let approval = PairingFile {
             protocol_version: 1,
@@ -1735,9 +1768,7 @@ pub(crate) mod tests {
         let host = identity::create_identity("Host").unwrap();
         let offer = start_offer(&account, &host, &remote).await.unwrap();
         let before = remote.files.lock().unwrap().len();
-        let preview = preview_offer(&remote, &obs, &offer.short_code)
-            .await
-            .unwrap();
+        let preview = preview_offer(&remote, &obs, &offer.short_code).await.unwrap();
         assert_eq!(preview.peer.name, host.device_name);
         assert_eq!(preview.vault_id, host.vault_id);
         assert_eq!(remote.files.lock().unwrap().len(), before);
@@ -1809,34 +1840,42 @@ mod local_webdav_smoke {
     #[tokio::test]
     #[ignore]
     async fn smoke_pairing_against_local_webdav() {
-        let client =
-            WebdavClient::new("http://127.0.0.1:18080", "", "", true, Duration::ZERO).unwrap();
+        let client = WebdavClient::new("http://127.0.0.1:18080", "", "", true, Duration::ZERO)
+            .unwrap();
         let obs = MemoryObservations::default();
         let account = account();
         let host = identity::create_identity("Host").unwrap();
 
         clear_session();
         let offer = start_offer(&account, &host, &client).await.unwrap();
-        let guest =
-            find_offer_and_claim(&account, &offer.short_code, "Guest", false, &client, &obs)
-                .await
-                .unwrap();
-        let host_view = offer_status(&offer.pairing_id, &client, &obs)
-            .await
-            .unwrap();
+        let guest = find_offer_and_claim(
+            &account,
+            &offer.short_code,
+            "Guest",
+            false,
+            &client,
+            &obs,
+        )
+        .await
+        .unwrap();
+        let host_view = offer_status(&offer.pairing_id, &client, &obs).await.unwrap();
         assert_eq!(guest.verification_code, host_view.verification_code);
-        approve_offer(&offer.pairing_id, &client, &obs)
-            .await
-            .unwrap();
+        approve_offer(&offer.pairing_id, &client, &obs).await.unwrap();
         let ready = join_status(&offer.pairing_id, &client, &obs).await.unwrap();
         assert_eq!(ready.status, "ready");
         cleanup_pairing_id(&client, &obs, &offer.pairing_id, &[], &[]).await;
         clear_session();
 
         let join = start_join(&account, "Guest", false, &client).await.unwrap();
-        let host_view = find_join_and_resolve(&account, &host, &join.short_code, &client, &obs)
-            .await
-            .unwrap();
+        let host_view = find_join_and_resolve(
+            &account,
+            &host,
+            &join.short_code,
+            &client,
+            &obs,
+        )
+        .await
+        .unwrap();
         let resolved = join_status(&join.pairing_id, &client, &obs).await.unwrap();
         assert_eq!(resolved.status, "resolved");
         assert_eq!(resolved.verification_code, host_view.verification_code);

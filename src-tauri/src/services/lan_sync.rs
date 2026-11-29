@@ -150,12 +150,11 @@ pub fn discover_pair(code: &str) -> Result<LanPairResult, String> {
     if code.len() != 6 || !code.chars().all(|c| c.is_ascii_digit()) {
         return Err("请输入 6 位数字配对码".to_string());
     }
-    let socket = UdpSocket::bind(("0.0.0.0", 0)).map_err(|e| format!("无法创建配对连接: {}", e))?;
-    socket
-        .set_broadcast(true)
+    let socket = UdpSocket::bind(("0.0.0.0", 0))
+        .map_err(|e| format!("无法创建配对连接: {}", e))?;
+    socket.set_broadcast(true)
         .map_err(|e| format!("无法启用局域网广播: {}", e))?;
-    socket
-        .set_read_timeout(Some(Duration::from_millis(700)))
+    socket.set_read_timeout(Some(Duration::from_millis(700)))
         .map_err(|e| format!("设置配对超时失败: {}", e))?;
 
     let request = format!("WOO-PAIR {}", code);
@@ -315,10 +314,7 @@ fn start_server_with_root(
                             let token = token.to_string();
                             let folder = folder.to_string();
                             std::thread::spawn(move || {
-                                log::info!(
-                                    "[LAN] pairing discovery listening on UDP {}",
-                                    PAIR_PORT
-                                );
+                                log::info!("[LAN] pairing discovery listening on UDP {}", PAIR_PORT);
                                 let mut buf = [0u8; 256];
                                 while !stop_udp.load(Ordering::Relaxed) {
                                     match socket.recv_from(&mut buf) {
@@ -350,11 +346,7 @@ fn start_server_with_root(
                                 log::info!("[LAN] pairing discovery stopped");
                             });
                         }
-                        Err(error) => log::warn!(
-                            "[LAN] pairing discovery unavailable on UDP {}: {}",
-                            PAIR_PORT,
-                            error
-                        ),
+                        Err(error) => log::warn!("[LAN] pairing discovery unavailable on UDP {}: {}", PAIR_PORT, error),
                     }
                 }
                 if let Ok(mut guard) = SERVER.lock() {
@@ -398,12 +390,7 @@ pub fn restore_on_startup() {
     if ensure_pair_code(&mut config) {
         let _ = save_config(&config);
     }
-    match start_server(
-        config.port,
-        &config.token,
-        &config.folder,
-        Some(&config.pair_code),
-    ) {
+    match start_server(config.port, &config.token, &config.folder, Some(&config.pair_code)) {
         Ok(port) => {
             if port != config.port {
                 let mut updated = config;
@@ -454,12 +441,7 @@ pub fn set_enabled(enabled: bool) -> Result<LanSyncView, String> {
         ensure_pair_code(&mut config);
         // 先停掉旧服务，避免端口/配对码变化后仍在跑旧配置。
         stop_server();
-        let port = start_server(
-            config.port,
-            &config.token,
-            &config.folder,
-            Some(&config.pair_code),
-        )?;
+        let port = start_server(config.port, &config.token, &config.folder, Some(&config.pair_code))?;
         config.enabled = true;
         config.port = port;
         if let Err(error) = save_config(&config) {
@@ -507,15 +489,7 @@ fn handle_request(mut request: Request, root: &Path, expected_auth: &str) {
     let method = request.method().as_str().to_ascii_uppercase();
 
     if method == "OPTIONS" {
-        respond_text(
-            request,
-            200,
-            "OK",
-            &[
-                ("dav", "1,2"),
-                ("allow", "OPTIONS,GET,HEAD,PUT,DELETE,PROPFIND,MKCOL"),
-            ],
-        );
+        respond_text(request, 200, "OK", &[("dav", "1,2"), ("allow", "OPTIONS,GET,HEAD,PUT,DELETE,PROPFIND,MKCOL")]);
         return;
     }
 
@@ -539,13 +513,9 @@ fn handle_request(mut request: Request, root: &Path, expected_auth: &str) {
     match method.as_str() {
         "PROPFIND" => {
             if full.exists() {
-                let mut response =
-                    Response::from_string(PROPFIND_XML).with_status_code(StatusCode(207));
-                add_header(
-                    &mut response,
-                    "content-type",
-                    "application/xml; charset=utf-8",
-                );
+                let mut response = Response::from_string(PROPFIND_XML)
+                    .with_status_code(StatusCode(207));
+                add_header(&mut response, "content-type", "application/xml; charset=utf-8");
                 add_header(&mut response, "dav", "1,2");
                 let _ = request.respond(response);
             } else {
@@ -583,7 +553,10 @@ fn handle_request(mut request: Request, root: &Path, expected_auth: &str) {
                     return;
                 }
             }
-            let temp = full.with_extension(format!("tmp-{}", uuid::Uuid::new_v4().simple()));
+            let temp = full.with_extension(format!(
+                "tmp-{}",
+                uuid::Uuid::new_v4().simple()
+            ));
             if let Err(error) = fs::write(&temp, &body) {
                 log::warn!("[LAN] write temp failed {:?}: {}", temp, error);
                 respond_text(request, 500, "write failed", &[]);
@@ -709,7 +682,12 @@ fn add_header<W: std::io::Read>(response: &mut Response<W>, name: &str, value: &
     }
 }
 
-fn respond_text(request: Request, status: u16, text: &str, headers: &[(&str, &str)]) {
+fn respond_text(
+    request: Request,
+    status: u16,
+    text: &str,
+    headers: &[(&str, &str)],
+) {
     let mut response = Response::from_string(text).with_status_code(StatusCode(status));
     for (name, value) in headers {
         add_header(&mut response, name, value);
@@ -735,8 +713,10 @@ mod tests {
 
     #[tokio::test]
     async fn lan_server_roundtrip() {
-        let root =
-            std::env::temp_dir().join(format!("woo-lan-test-{}", uuid::Uuid::new_v4().simple()));
+        let root = std::env::temp_dir().join(format!(
+            "woo-lan-test-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         let token = "test-token";
         let port = free_port();
         let actual = start_server_with_root(root.clone(), port, token, "Woo", None).unwrap();
@@ -809,10 +789,14 @@ mod tests {
             "woo-lan-e2e-root-{}",
             uuid::Uuid::new_v4().simple()
         ));
-        let device_a =
-            std::env::temp_dir().join(format!("woo-lan-e2e-a-{}", uuid::Uuid::new_v4().simple()));
-        let device_b =
-            std::env::temp_dir().join(format!("woo-lan-e2e-b-{}", uuid::Uuid::new_v4().simple()));
+        let device_a = std::env::temp_dir().join(format!(
+            "woo-lan-e2e-a-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let device_b = std::env::temp_dir().join(format!(
+            "woo-lan-e2e-b-{}",
+            uuid::Uuid::new_v4().simple()
+        ));
         std::fs::create_dir_all(&device_a).unwrap();
         std::fs::create_dir_all(&device_b).unwrap();
         let token = "e2e-token";
@@ -850,12 +834,7 @@ mod tests {
         let pulled = webdav_sync::sync_with_config(&config, &None).await.unwrap();
         assert_eq!(pulled.pulled_count, 2);
         let content: String = db::with_db(|conn| {
-            conn.query_row(
-                "SELECT content FROM note_document WHERE id = 'd1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap()
+            conn.query_row("SELECT content FROM note_document WHERE id = 'd1'", [], |row| row.get(0)).unwrap()
         });
         assert_eq!(content, "<p>来自电脑</p>");
 

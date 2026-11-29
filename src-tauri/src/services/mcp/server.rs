@@ -3,7 +3,10 @@ use once_cell::sync::Lazy;
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpServerConfig, StreamableHttpService,
 };
-use std::sync::{atomic::AtomicBool, Arc, Mutex, RwLock};
+use std::sync::{
+    atomic::AtomicBool,
+    Arc, Mutex, RwLock,
+};
 use tokio_util::sync::CancellationToken;
 
 use super::{config::McpConfig, security, tools::WooMcp, McpShared};
@@ -39,7 +42,9 @@ pub fn running_port() -> Option<u16> {
 }
 
 pub fn current_shared() -> Option<Arc<McpShared>> {
-    lock_server().as_ref().map(|server| server.shared.clone())
+    lock_server()
+        .as_ref()
+        .map(|server| server.shared.clone())
 }
 
 pub fn last_error() -> Option<String> {
@@ -117,13 +122,12 @@ pub async fn start_server(config: &McpConfig) -> Result<(u16, Arc<McpShared>), S
             .with_cancellation_token(cancel.child_token()),
     );
 
-    let router =
-        Router::new()
-            .nest_service("/mcp", service)
-            .layer(axum::middleware::from_fn_with_state(
-                shared.clone(),
-                security::auth_middleware,
-            ));
+    let router = Router::new()
+        .nest_service("/mcp", service)
+        .layer(axum::middleware::from_fn_with_state(
+            shared.clone(),
+            security::auth_middleware,
+        ));
 
     let handle = tauri::async_runtime::spawn({
         let cancel = cancel.clone();
@@ -155,7 +159,11 @@ pub async fn stop_server() {
     let running = { lock_server().take() };
     if let Some(running) = running {
         running.cancel.cancel();
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(2), running.handle).await;
+        let _ = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            running.handle,
+        )
+        .await;
         log::info!("[MCP] 服务已停止");
     }
 }
@@ -231,14 +239,21 @@ mod tests {
     #[ignore = "uses the global app data dir; run explicitly with --ignored --test-threads=1"]
     #[tokio::test(flavor = "multi_thread")]
     async fn mcp_smoke_read_write_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("woo-mcp-test-{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!(
+            "woo-mcp-test-{}",
+            uuid::Uuid::new_v4()
+        ));
         std::fs::create_dir_all(&dir).unwrap();
         crate::db::set_data_dir(dir.clone());
         crate::db::with_db(|_| {});
 
         let folder_id = folder_service::create_folder("MCP Test", None).unwrap();
-        let doc =
-            document_service::create(&folder_id, "Hello", Some("<p>Hello world</p>")).unwrap();
+        let doc = document_service::create(
+            &folder_id,
+            "Hello",
+            Some("<p>Hello world</p>"),
+        )
+        .unwrap();
 
         let port = free_port();
         let token = "test-token";
@@ -304,14 +319,8 @@ mod tests {
         let note_payload: Value =
             serde_json::from_str(note["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(note_payload["data"]["title"], "Hello");
-        assert!(note_payload["data"]["content"]
-            .as_str()
-            .unwrap()
-            .contains("Hello world"));
-        let content_hash = note_payload["data"]["contentHash"]
-            .as_str()
-            .unwrap()
-            .to_string();
+        assert!(note_payload["data"]["content"].as_str().unwrap().contains("Hello world"));
+        let content_hash = note_payload["data"]["contentHash"].as_str().unwrap().to_string();
 
         // Read-only mode rejects writes.
         let rejected = rpc(
@@ -390,12 +399,8 @@ mod tests {
         )
         .await;
         let current_payload: Value =
-            serde_json::from_str(current["result"]["content"][0]["text"].as_str().unwrap())
-                .unwrap();
-        let current_hash = current_payload["data"]["contentHash"]
-            .as_str()
-            .unwrap()
-            .to_string();
+            serde_json::from_str(current["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let current_hash = current_payload["data"]["contentHash"].as_str().unwrap().to_string();
         let updated = rpc(
             &client,
             &url,
@@ -483,9 +488,10 @@ mod tests {
             }),
         )
         .await;
-        let folder_payload: Value =
-            serde_json::from_str(new_folder["result"]["content"][0]["text"].as_str().unwrap())
-                .unwrap();
+        let folder_payload: Value = serde_json::from_str(
+            new_folder["result"]["content"][0]["text"].as_str().unwrap(),
+        )
+        .unwrap();
         let destination_id = folder_payload["data"]["id"].as_str().unwrap().to_string();
         let moved = rpc(
             &client,
@@ -503,8 +509,12 @@ mod tests {
 
         // Locked folders are invisible to reads and writes.
         let locked_folder = folder_service::create_folder("Locked folder", None).unwrap();
-        let locked_doc =
-            document_service::create(&locked_folder, "Secret", Some("<p>Secret body</p>")).unwrap();
+        let locked_doc = document_service::create(
+            &locked_folder,
+            "Secret",
+            Some("<p>Secret body</p>"),
+        )
+        .unwrap();
         crate::services::lock_service::lock_folder(&locked_folder).unwrap();
         let listed_locked = rpc(
             &client,
@@ -545,8 +555,7 @@ mod tests {
         )
         .await;
         let current_payload: Value =
-            serde_json::from_str(current["result"]["content"][0]["text"].as_str().unwrap())
-                .unwrap();
+            serde_json::from_str(current["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         let current_hash = current_payload["data"]["contentHash"]
             .as_str()
             .unwrap()
@@ -657,10 +666,7 @@ mod tests {
             }),
         )
         .await;
-        assert_eq!(
-            init_after_rotation["result"]["serverInfo"]["name"],
-            "woo-notes"
-        );
+        assert_eq!(init_after_rotation["result"]["serverInfo"]["name"], "woo-notes");
 
         stop_server().await;
         crate::db::close_db();

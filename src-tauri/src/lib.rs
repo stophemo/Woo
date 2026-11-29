@@ -61,11 +61,7 @@ where
     args.into_iter()
         .filter_map(|arg| {
             let path = PathBuf::from(arg.into());
-            let path = if path.is_absolute() {
-                path
-            } else {
-                cwd.join(path)
-            };
+            let path = if path.is_absolute() { path } else { cwd.join(path) };
             (path.is_file() && is_supported_external_file(&path))
                 .then(|| path.to_string_lossy().into_owned())
         })
@@ -116,7 +112,10 @@ fn dispatch_open_files(paths: Vec<String>) {
 
     if let Some(app_handle) = get_app_handle() {
         if app_handle.emit("open-file", &paths).is_ok() {
-            log::info!("[OpenFile] 已向运行中的前端派发 {} 个路径", paths.len());
+            log::info!(
+                "[OpenFile] 已向运行中的前端派发 {} 个路径",
+                paths.len()
+            );
             show_main_window(&app_handle);
             return;
         }
@@ -152,14 +151,7 @@ mod open_file_tests {
 
     #[test]
     fn recognizes_supported_external_file_extensions_case_insensitively() {
-        for path in [
-            "note.md",
-            "note.MARKDOWN",
-            "note.mdown",
-            "note.mkd",
-            "note.txt",
-            "note.TEXT",
-        ] {
+        for path in ["note.md", "note.MARKDOWN", "note.mdown", "note.mkd", "note.txt", "note.TEXT"] {
             assert!(is_supported_external_file(Path::new(path)), "应支持 {path}");
         }
         assert!(!is_supported_external_file(Path::new("note.pdf")));
@@ -168,8 +160,7 @@ mod open_file_tests {
 
     #[test]
     fn collects_existing_relative_file_paths() {
-        let directory =
-            std::env::temp_dir().join(format!("woo-open-file-{}", uuid::Uuid::new_v4()));
+        let directory = std::env::temp_dir().join(format!("woo-open-file-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&directory).expect("创建临时目录失败");
         let markdown_path = directory.join("sample.md");
         let ignored_path = directory.join("sample.pdf");
@@ -230,10 +221,7 @@ fn init_logger() {
 /// - dev  (debug):  ~/Library/Application Support/woo-dev/
 /// - prod (release): ~/Library/Application Support/Woo/
 fn resolve_data_dir(app: &tauri::App) -> PathBuf {
-    let base = app
-        .path()
-        .app_data_dir()
-        .expect("failed to get app data dir");
+    let base = app.path().app_data_dir().expect("failed to get app data dir");
     #[cfg(mobile)]
     {
         // Android/iOS：app_data_dir() 已是应用私有可写目录（如 /data/data/<pkg>/files），
@@ -246,11 +234,7 @@ fn resolve_data_dir(app: &tauri::App) -> PathBuf {
         // 上跳一级后拼自定义目录名，与历史数据目录保持一致。
         let mut dir = base;
         dir.pop();
-        let dir_name = if cfg!(debug_assertions) {
-            "woo-dev"
-        } else {
-            "Woo"
-        };
+        let dir_name = if cfg!(debug_assertions) { "woo-dev" } else { "Woo" };
         dir.push(dir_name);
         dir
     }
@@ -298,7 +282,11 @@ fn resolve_macos_icon_path() -> Option<PathBuf> {
     let exe_dir = exe.parent()?;
 
     // Dev layout: src-tauri/target/debug/woo-tauri -> src-tauri/icons/icon.png
-    let dev_path = exe_dir.parent()?.parent()?.join("icons").join("icon.png");
+    let dev_path = exe_dir
+        .parent()?
+        .parent()?
+        .join("icons")
+        .join("icon.png");
     if dev_path.exists() {
         return Some(dev_path);
     }

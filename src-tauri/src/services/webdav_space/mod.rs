@@ -26,7 +26,9 @@ use crate::services::vault_sync::store;
 use self::account::{WebDavAccount, WebDavAccountView};
 use self::client::{ensure_collection, RemoteStore, WebdavClient};
 use self::devices::DeviceView;
-use self::identity::{identity_is_active, space_fingerprint, WebDavIdentity, WebDavIdentityView};
+use self::identity::{
+    identity_is_active, space_fingerprint, WebDavIdentity, WebDavIdentityView,
+};
 use self::pairing::{DbObservations, PairingStatusView};
 
 static CONFIG_LOCK: Lazy<Mutex<()>> = Lazy::new(|| Mutex::new(()));
@@ -160,10 +162,13 @@ fn migrate_legacy_best_effort() -> bool {
 }
 
 async fn has_existing_space(store: &dyn RemoteStore) -> Result<bool, String> {
-    let entries = store.list("v1").await.map_err(|error| error.to_string())?;
-    Ok(entries
-        .into_iter()
-        .any(|entry| entry.is_dir && uuid::Uuid::parse_str(&entry.name).is_ok()))
+    let entries = store
+        .list("v1")
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(entries.into_iter().any(|entry| {
+        entry.is_dir && uuid::Uuid::parse_str(&entry.name).is_ok()
+    }))
 }
 
 async fn read_space_metadata(
@@ -185,7 +190,10 @@ async fn read_space_metadata(
 
 /// 列举云端已有的空间信息，用于判断“这是第一台设备”还是“直接加入”。
 async fn remote_spaces(store: &dyn RemoteStore) -> Result<Vec<SpaceMetadata>, String> {
-    let entries = store.list("v1").await.map_err(|error| error.to_string())?;
+    let entries = store
+        .list("v1")
+        .await
+        .map_err(|error| error.to_string())?;
     let mut spaces = Vec::new();
     for entry in entries {
         if !entry.is_dir || uuid::Uuid::parse_str(&entry.name).is_err() {
@@ -218,8 +226,8 @@ async fn ensure_key_slot(
         }
     }
     metadata.key_slot = Some(keyslot::create(&vault_key, &identity.vault_id, password)?);
-    let bytes =
-        serde_json::to_vec(&metadata).map_err(|error| format!("序列化空间信息失败：{error}"))?;
+    let bytes = serde_json::to_vec(&metadata)
+        .map_err(|error| format!("序列化空间信息失败：{error}"))?;
     store
         .put(&path, &bytes, false)
         .await
@@ -248,8 +256,8 @@ async fn ensure_space_metadata(
         let vault_key = identity::decode_vault_key(identity)?;
         metadata.key_slot = Some(keyslot::create(&vault_key, &identity.vault_id, password)?);
     }
-    let bytes =
-        serde_json::to_vec(&metadata).map_err(|error| format!("序列化空间信息失败：{error}"))?;
+    let bytes = serde_json::to_vec(&metadata)
+        .map_err(|error| format!("序列化空间信息失败：{error}"))?;
     let path = format!("{root}/space.json");
     match store.put(&path, &bytes, true).await {
         Ok(()) => Ok(()),
@@ -302,10 +310,7 @@ pub async fn get_config() -> Result<WebdavSpaceConfigView, String> {
     let account = account::load_account()?;
     let mut identity = identity::load_identity()?;
 
-    if let Some(account) = account
-        .as_ref()
-        .filter(|account| account::account_is_active(account))
-    {
+    if let Some(account) = account.as_ref().filter(|account| account::account_is_active(account)) {
         let client = client_for(account)?;
         let _ = pairing::cleanup_expired(&client, &DbObservations).await;
 
@@ -339,13 +344,10 @@ pub async fn get_config() -> Result<WebdavSpaceConfigView, String> {
                                     );
                                 } else {
                                     // 与配对加入一致：先读远端 Lamport 水位，避免本机新操作被旧操作盖掉。
-                                    match sync::remote_lamport_floor(&client, &space.vault_id).await
-                                    {
+                                    match sync::remote_lamport_floor(&client, &space.vault_id).await {
                                         Ok(floor) => {
-                                            let joined = identity::join_identity(
-                                                &space.vault_id,
-                                                &vault_key,
-                                            )?;
+                                            let joined =
+                                                identity::join_identity(&space.vault_id, &vault_key)?;
                                             identity::save_identity(&joined)?;
                                             if let Err(error) =
                                                 prepare_binding(&joined, false, Some(floor))
@@ -393,9 +395,7 @@ pub async fn get_config() -> Result<WebdavSpaceConfigView, String> {
             // 旧空间第一次打开设置页时补上密钥槽，之后新设备可直接用密码加入。
             match read_space_metadata(&client, &current.vault_id).await {
                 Ok(Some(metadata)) if metadata.key_slot.is_none() => {
-                    if let Err(error) =
-                        ensure_key_slot(&client, current, &account.app_password).await
-                    {
+                    if let Err(error) = ensure_key_slot(&client, current, &account.app_password).await {
                         log::warn!("[WebDAV] 补写密钥槽失败：{error}");
                     }
                 }
@@ -434,7 +434,9 @@ pub async fn connect_account(
     let existing = account::load_account()?;
     if let Some(existing) = existing.as_ref() {
         let has_identity = identity::load_identity()?.is_some();
-        if has_identity && (existing.endpoint != endpoint || existing.username != username) {
+        if has_identity
+            && (existing.endpoint != endpoint || existing.username != username)
+        {
             return Err("更换 WebDAV 账号前请先退出同步空间，避免把身份带到错误的空间".to_string());
         }
     }
@@ -488,9 +490,7 @@ fn local_counts(conn: &rusqlite::Connection) -> Result<LocalCounts, String> {
         .query_row("SELECT COUNT(*) FROM note_folder", [], |row| row.get(0))
         .map_err(|error| format!("统计本机目录失败：{error}"))?;
     let versions: i64 = conn
-        .query_row("SELECT COUNT(*) FROM note_document_version", [], |row| {
-            row.get(0)
-        })
+        .query_row("SELECT COUNT(*) FROM note_document_version", [], |row| row.get(0))
         .map_err(|error| format!("统计本机版本失败：{error}"))?;
     let trash: i64 = conn
         .query_row(
@@ -577,8 +577,8 @@ fn prepare_join_binding(
 /// 生成一张“配置卡”：新设备粘贴后自动填好账号。
 /// 默认不带应用密码，需要真正零输入时才显式包含。
 pub fn export_config(include_password: bool) -> Result<String, String> {
-    let account =
-        account::configured_account()?.ok_or_else(|| "请先保存 WebDAV 账号".to_string())?;
+    let account = account::configured_account()?
+        .ok_or_else(|| "请先保存 WebDAV 账号".to_string())?;
     let identity = identity::load_identity()?;
     let payload = serde_json::json!({
         "v": 1,
@@ -587,7 +587,8 @@ pub fn export_config(include_password: bool) -> Result<String, String> {
         "password": include_password.then_some(account.app_password),
         "vaultId": identity.map(|value| value.vault_id),
     });
-    let bytes = serde_json::to_vec(&payload).map_err(|error| format!("生成配置串失败：{error}"))?;
+    let bytes =
+        serde_json::to_vec(&payload).map_err(|error| format!("生成配置串失败：{error}"))?;
     Ok(format!(
         "WOO-SYNC:1:{}",
         woo_sync_core::crypto::base64url_encode(&bytes)
@@ -723,7 +724,9 @@ pub async fn start_join(
     pairing::start_join(&account, device_name, adopt_peer, &client).await
 }
 
-pub async fn preview_offer(code: &str) -> Result<pairing::OfferPreviewView, String> {
+pub async fn preview_offer(
+    code: &str,
+) -> Result<pairing::OfferPreviewView, String> {
     let account = active_account()?;
     let client = client_for(&account)?;
     pairing::preview_offer(&client, &DbObservations, code).await
@@ -800,9 +803,7 @@ pub async fn join_status(pairing_id: &str) -> Result<PairingStatusView, String> 
         Err(error) => {
             // 网络/限流失败不能丢掉整个配对：会话仍在，前端下一轮会重试。
             log::warn!("[WebDAV] 读取 Lamport 水位失败，稍后重试：{error}");
-            view.message = Some(format!(
-                "已收到批准，但读取远端数据失败，正在自动重试…（{error}）"
-            ));
+            view.message = Some(format!("已收到批准，但读取远端数据失败，正在自动重试…（{error}）"));
             return Ok(view);
         }
     };
@@ -868,6 +869,7 @@ pub async fn cancel_pairing() -> Result<(), String> {
     }
 }
 
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -923,9 +925,7 @@ mod tests {
         )
         .unwrap();
         let host = identity::create_identity("Host").unwrap();
-        let offer = pairing::start_offer(&account, &host, &client)
-            .await
-            .unwrap();
+        let offer = pairing::start_offer(&account, &host, &client).await.unwrap();
         pairing::find_offer_and_claim(
             &account,
             &offer.short_code,
@@ -1022,18 +1022,12 @@ mod tests {
             "vault_sync_outbox",
         ] {
             let count: i64 = conn
-                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
-                    row.get(0)
-                })
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| row.get(0))
                 .unwrap();
             assert_eq!(count, 0, "{table} 应被清空");
         }
         let pending_deletions: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM vault_sync_pending_deletions",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT COUNT(*) FROM vault_sync_pending_deletions", [], |row| row.get(0))
             .unwrap();
         assert_eq!(pending_deletions, 0);
         let lock: String = conn

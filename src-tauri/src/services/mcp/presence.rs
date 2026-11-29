@@ -7,12 +7,11 @@ pub struct EditorPresence {
     pub dirty: bool,
 }
 
-static PRESENCE: Lazy<Mutex<EditorPresence>> = Lazy::new(|| Mutex::new(EditorPresence::default()));
+static PRESENCE: Lazy<Mutex<EditorPresence>> =
+    Lazy::new(|| Mutex::new(EditorPresence::default()));
 
 fn lock() -> std::sync::MutexGuard<'static, EditorPresence> {
-    PRESENCE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    PRESENCE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 pub fn set(document_id: Option<String>, dirty: bool) {

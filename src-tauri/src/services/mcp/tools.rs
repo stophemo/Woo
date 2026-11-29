@@ -4,7 +4,10 @@ use rmcp::{
     schemars, tool, tool_handler, tool_router, ErrorData, ServerHandler,
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::{
+    atomic::Ordering,
+    Arc,
+};
 use tauri::Emitter;
 
 use super::{convert::ContentFormat, repo, McpShared, ToolError};
@@ -139,18 +142,14 @@ pub struct GetVersionArgs {
 
 #[tool_router]
 impl WooMcp {
-    #[tool(
-        description = "List the folder tree with ids, names, parent ids and lock state. Call this before create_note/move_note if you need a folder id."
-    )]
+    #[tool(description = "List the folder tree with ids, names, parent ids and lock state. Call this before create_note/move_note if you need a folder id.")]
     async fn list_folders(&self) -> Result<CallToolResult, ErrorData> {
         let shared = self.shared.clone();
         let result = blocking("list_folders", move || repo::list_folders(&shared)).await;
         Ok(from_result(result))
     }
 
-    #[tool(
-        description = "List note metadata and short previews. Omit folderId to list recent notes across all folders. Does not return full content; use get_note for that."
-    )]
+    #[tool(description = "List note metadata and short previews. Omit folderId to list recent notes across all folders. Does not return full content; use get_note for that.")]
     async fn list_notes(
         &self,
         Parameters(args): Parameters<ListNotesArgs>,
@@ -172,9 +171,7 @@ impl WooMcp {
         })
     }
 
-    #[tool(
-        description = "Search note titles and content. Returns matching notes with short snippets, not full content."
-    )]
+    #[tool(description = "Search note titles and content. Returns matching notes with short snippets, not full content.")]
     async fn search_notes(
         &self,
         Parameters(args): Parameters<SearchNotesArgs>,
@@ -206,9 +203,7 @@ impl WooMcp {
         })
     }
 
-    #[tool(
-        description = "Get a note by id. Returns title, content (Markdown by default), contentHash, updateTime and folder info. Locked notes are not accessible. Use the returned contentHash before update_note/append_note."
-    )]
+    #[tool(description = "Get a note by id. Returns title, content (Markdown by default), contentHash, updateTime and folder info. Locked notes are not accessible. Use the returned contentHash before update_note/append_note.")]
     async fn get_note(
         &self,
         Parameters(args): Parameters<GetNoteArgs>,
@@ -220,9 +215,7 @@ impl WooMcp {
         Ok(from_result(result))
     }
 
-    #[tool(
-        description = "List notes in the recycle bin. Deleted notes are not returned by list_notes/search_notes; use restore_note to recover them."
-    )]
+    #[tool(description = "List notes in the recycle bin. Deleted notes are not returned by list_notes/search_notes; use restore_note to recover them.")]
     async fn list_trash(
         &self,
         Parameters(args): Parameters<ListTrashArgs>,
@@ -230,10 +223,7 @@ impl WooMcp {
         let limit = repo::clamp_limit(args.limit, 50, 200);
         let offset = repo::clamp_offset(args.offset);
         let shared = self.shared.clone();
-        let result = blocking("list_trash", move || {
-            repo::list_trash(&shared, limit, offset)
-        })
-        .await;
+        let result = blocking("list_trash", move || repo::list_trash(&shared, limit, offset)).await;
         Ok(match result {
             Ok((items, has_more)) => success(&serde_json::json!({
                 "items": items,
@@ -243,9 +233,7 @@ impl WooMcp {
         })
     }
 
-    #[tool(
-        description = "List version history for a note. Returns version numbers, change types, timestamps and previews; use get_note_version for full content."
-    )]
+    #[tool(description = "List version history for a note. Returns version numbers, change types, timestamps and previews; use get_note_version for full content.")]
     async fn list_note_versions(
         &self,
         Parameters(args): Parameters<ListVersionsArgs>,
@@ -287,9 +275,7 @@ impl WooMcp {
     // Write tools
     // ============================================================
 
-    #[tool(
-        description = "Create a note in an existing folder. Requires write permission enabled in Woo settings. Content is Markdown by default; title is derived from the first line when omitted."
-    )]
+    #[tool(description = "Create a note in an existing folder. Requires write permission enabled in Woo settings. Content is Markdown by default; title is derived from the first line when omitted.")]
     async fn create_note(
         &self,
         Parameters(args): Parameters<CreateNoteArgs>,
@@ -303,7 +289,13 @@ impl WooMcp {
         let title = args.title;
         let content = args.content;
         let result = blocking("create_note", move || {
-            repo::create_note(&shared, &folder_id, title.as_deref(), &content, format)
+            repo::create_note(
+                &shared,
+                &folder_id,
+                title.as_deref(),
+                &content,
+                format,
+            )
         })
         .await;
         let output = match result {
@@ -320,9 +312,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Replace a note's content. Requires write permission. You MUST first call get_note and pass its contentHash as expectedContentHash; if the note changed since then, the tool returns a CONFLICT error. The title is preserved unless title or deriveTitle is provided."
-    )]
+    #[tool(description = "Replace a note's content. Requires write permission. You MUST first call get_note and pass its contentHash as expectedContentHash; if the note changed since then, the tool returns a CONFLICT error. The title is preserved unless title or deriveTitle is provided.")]
     async fn update_note(
         &self,
         Parameters(args): Parameters<UpdateNoteArgs>,
@@ -361,9 +351,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Append Markdown/HTML content to an existing note. Requires write permission and the contentHash from get_note as expectedContentHash. The title is preserved."
-    )]
+    #[tool(description = "Append Markdown/HTML content to an existing note. Requires write permission and the contentHash from get_note as expectedContentHash. The title is preserved.")]
     async fn append_note(
         &self,
         Parameters(args): Parameters<AppendNoteArgs>,
@@ -400,9 +388,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Rename a note without changing its content. Requires write permission. expectedContentHash/expectedUpdateTime are optional optimistic checks."
-    )]
+    #[tool(description = "Rename a note without changing its content. Requires write permission. expectedContentHash/expectedUpdateTime are optional optimistic checks.")]
     async fn rename_note(
         &self,
         Parameters(args): Parameters<RenameNoteArgs>,
@@ -435,9 +421,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Move a note to another folder. Requires write permission. The source note and target folder must be unlocked."
-    )]
+    #[tool(description = "Move a note to another folder. Requires write permission. The source note and target folder must be unlocked.")]
     async fn move_note(
         &self,
         Parameters(args): Parameters<MoveNoteArgs>,
@@ -467,9 +451,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Create a folder. Requires write permission. parentId is optional; omit it for a root folder."
-    )]
+    #[tool(description = "Create a folder. Requires write permission. parentId is optional; omit it for a root folder.")]
     async fn create_folder(
         &self,
         Parameters(args): Parameters<CreateFolderArgs>,
@@ -494,9 +476,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Rename a folder. Requires write permission. The folder must be unlocked."
-    )]
+    #[tool(description = "Rename a folder. Requires write permission. The folder must be unlocked.")]
     async fn rename_folder(
         &self,
         Parameters(args): Parameters<RenameFolderArgs>,
@@ -507,10 +487,7 @@ impl WooMcp {
         let shared = self.shared.clone();
         let folder_id = args.folder_id;
         let name = args.name;
-        let result = blocking("rename_folder", move || {
-            repo::rename_folder(&shared, &folder_id, &name)
-        })
-        .await;
+        let result = blocking("rename_folder", move || repo::rename_folder(&shared, &folder_id, &name)).await;
         let output = match result {
             Ok(value) => {
                 self.after_write("rename_folder", Vec::new(), vec![value.id.clone()]);
@@ -521,9 +498,7 @@ impl WooMcp {
         Ok(output)
     }
 
-    #[tool(
-        description = "Move a note to the recycle bin (soft delete). Requires write permission and confirm=true. Use restore_note to undo."
-    )]
+    #[tool(description = "Move a note to the recycle bin (soft delete). Requires write permission and confirm=true. Use restore_note to undo.")]
     async fn delete_note(
         &self,
         Parameters(args): Parameters<DeleteNoteArgs>,
@@ -599,9 +574,7 @@ impl ServerHandler for WooMcp {
 pub struct CreateNoteArgs {
     #[schemars(description = "Target folder id. Use list_folders to discover ids.")]
     pub folder_id: String,
-    #[schemars(
-        description = "Optional title. Derived from the first non-empty line when omitted."
-    )]
+    #[schemars(description = "Optional title. Derived from the first non-empty line when omitted.")]
     pub title: Option<String>,
     #[schemars(description = "Note body. Markdown by default.")]
     pub content: String,
@@ -619,9 +592,7 @@ pub struct UpdateNoteArgs {
     pub title: Option<String>,
     #[schemars(description = "Set true to derive the title from the first line of content.")]
     pub derive_title: Option<bool>,
-    #[schemars(
-        description = "contentHash returned by get_note. Required for optimistic concurrency."
-    )]
+    #[schemars(description = "contentHash returned by get_note. Required for optimistic concurrency.")]
     pub expected_content_hash: String,
     #[schemars(description = "Optional updateTime returned by get_note.")]
     pub expected_update_time: Option<String>,

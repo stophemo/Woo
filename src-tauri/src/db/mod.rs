@@ -27,10 +27,7 @@ struct DbState {
     user: Option<String>,
 }
 
-static STATE: Mutex<DbState> = Mutex::new(DbState {
-    db: None,
-    user: None,
-});
+static STATE: Mutex<DbState> = Mutex::new(DbState { db: None, user: None });
 static DATA_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 thread_local! {
@@ -40,15 +37,11 @@ thread_local! {
 
 /// 任何持锁线程 panic 都不应让登录/同步永久失败：锁中毒时直接取回内部数据。
 fn lock_state() -> MutexGuard<'static, DbState> {
-    STATE
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn lock_data_dir() -> MutexGuard<'static, Option<PathBuf>> {
-    DATA_DIR
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+    DATA_DIR.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 /// 数据目录是叶子锁：只在不需要其它锁时短暂持有，返回后立即释放。
@@ -228,7 +221,10 @@ where
 ///
 /// 同步在等待网络时可能遇到登录/退出并切换数据库；用这个入口把
 /// 「检查账号 + 打开对应数据库 + 执行写入」合成一个原子操作。
-pub(crate) fn with_db_for_user<F, T>(expected_user: Option<&str>, f: F) -> Result<T, String>
+pub(crate) fn with_db_for_user<F, T>(
+    expected_user: Option<&str>,
+    f: F,
+) -> Result<T, String>
 where
     F: FnOnce(&Connection) -> T,
 {

@@ -102,9 +102,10 @@ pub fn join_identity(vault_id: &str, vault_key: &[u8; 32]) -> Result<WebDavIdent
 }
 
 pub fn decode_vault_key(identity: &WebDavIdentity) -> Result<[u8; 32], String> {
-    let bytes =
-        base64url_decode(&identity.vault_key).map_err(|_| "同步空间密钥编码无效".to_string())?;
-    <[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| "同步空间密钥长度无效".to_string())
+    let bytes = base64url_decode(&identity.vault_key)
+        .map_err(|_| "同步空间密钥编码无效".to_string())?;
+    <[u8; 32]>::try_from(bytes.as_slice())
+        .map_err(|_| "同步空间密钥长度无效".to_string())
 }
 
 pub fn identity_is_valid(identity: &WebDavIdentity) -> bool {
@@ -119,8 +120,8 @@ pub fn load_identity() -> Result<Option<WebDavIdentity>, String> {
     let Some(bytes) = secure::open_file(&identity_path(), "identity")? else {
         return Ok(None);
     };
-    let identity: WebDavIdentity =
-        serde_json::from_slice(&bytes).map_err(|_| "同步身份配置格式损坏".to_string())?;
+    let identity: WebDavIdentity = serde_json::from_slice(&bytes)
+        .map_err(|_| "同步身份配置格式损坏".to_string())?;
     if !identity_is_valid(&identity) {
         return Err("同步身份配置无效，请重新加入同步空间".to_string());
     }
@@ -168,8 +169,8 @@ pub fn stage_identity(identity: &WebDavIdentity) -> Result<PathBuf, String> {
     if !identity_is_valid(identity) {
         return Err("拒绝暂存无效的同步身份".to_string());
     }
-    let bytes =
-        serde_json::to_vec(identity).map_err(|error| format!("序列化同步身份失败：{error}"))?;
+    let bytes = serde_json::to_vec(identity)
+        .map_err(|error| format!("序列化同步身份失败：{error}"))?;
     let path = staged_identity_path();
     secure::save_file(&path, "identity", &bytes)?;
     Ok(path)
@@ -185,7 +186,8 @@ pub fn install_staged_identity() -> Result<(), String> {
     {
         let _ = std::fs::remove_file(&final_path);
     }
-    std::fs::rename(&staged, &final_path).map_err(|error| format!("保存同步身份失败：{error}"))
+    std::fs::rename(&staged, &final_path)
+        .map_err(|error| format!("保存同步身份失败：{error}"))
 }
 
 pub fn discard_staged_identity() {
@@ -197,8 +199,8 @@ pub fn save_identity(identity: &WebDavIdentity) -> Result<(), String> {
     if !identity_is_valid(identity) {
         return Err("拒绝保存无效的同步身份".to_string());
     }
-    let bytes =
-        serde_json::to_vec(identity).map_err(|error| format!("序列化同步身份失败：{error}"))?;
+    let bytes = serde_json::to_vec(identity)
+        .map_err(|error| format!("序列化同步身份失败：{error}"))?;
     secure::save_file(&identity_path(), "identity", &bytes)?;
     log::info!(
         "[WebDAV] 同步身份已保存 (vault={}, device={})",

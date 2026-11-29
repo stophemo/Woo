@@ -4,10 +4,10 @@ pub mod document;
 pub mod external_file;
 pub mod folder;
 pub mod lan_sync;
-pub mod lock;
-pub mod markdown_vault;
 #[cfg(desktop)]
 pub mod mcp;
+pub mod lock;
+pub mod markdown_vault;
 pub mod server;
 pub mod sync;
 pub mod system;
@@ -30,19 +30,11 @@ pub struct CommandResult<T: Serialize> {
 
 impl<T: Serialize> CommandResult<T> {
     pub fn success(data: T) -> Self {
-        Self {
-            ok: true,
-            data: Some(data),
-            message: None,
-        }
+        Self { ok: true, data: Some(data), message: None }
     }
 
     pub fn error(msg: &str) -> Self {
-        Self {
-            ok: false,
-            data: None,
-            message: Some(msg.to_string()),
-        }
+        Self { ok: false, data: None, message: Some(msg.to_string()) }
     }
 }
 

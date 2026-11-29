@@ -13,9 +13,7 @@ pub struct ReadExternalFileResult {
 
 /// 读取外部文件内容（文本文件 .md/.txt 等）
 #[tauri::command(rename_all = "camelCase", rename = "readExternalFile")]
-pub async fn read_external_file(
-    file_path: String,
-) -> Result<CommandResult<ReadExternalFileResult>, String> {
+pub async fn read_external_file(file_path: String) -> Result<CommandResult<ReadExternalFileResult>, String> {
     let path = Path::new(&file_path);
 
     // 安全检查：拒绝非文件路径
@@ -33,7 +31,8 @@ pub async fn read_external_file(
     }
 
     // 读取文件内容（UTF-8）
-    let content = fs::read_to_string(&file_path).map_err(|e| format!("读取文件失败: {}", e))?;
+    let content = fs::read_to_string(&file_path)
+        .map_err(|e| format!("读取文件失败: {}", e))?;
 
     let file_name = path
         .file_name()
@@ -50,11 +49,9 @@ pub async fn read_external_file(
 
 /// 写回外部文件
 #[tauri::command(rename_all = "camelCase", rename = "writeExternalFile")]
-pub async fn write_external_file(
-    file_path: String,
-    content: String,
-) -> Result<CommandResult<()>, String> {
-    fs::write(&file_path, &content).map_err(|e| format!("写入文件失败: {}", e))?;
+pub async fn write_external_file(file_path: String, content: String) -> Result<CommandResult<()>, String> {
+    fs::write(&file_path, &content)
+        .map_err(|e| format!("写入文件失败: {}", e))?;
     Ok(CommandResult::success(()))
 }
 

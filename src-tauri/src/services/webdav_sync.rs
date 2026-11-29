@@ -116,7 +116,9 @@ pub fn load_config() -> WebdavConfig {
 }
 
 fn config_is_active(config: &WebdavConfig) -> bool {
-    config.enabled && !config.url.trim().is_empty() && config.bound_user == db::current_user_key()
+    config.enabled
+        && !config.url.trim().is_empty()
+        && config.bound_user == db::current_user_key()
 }
 
 fn config_view(config: &WebdavConfig) -> WebdavConfigView {
@@ -162,8 +164,8 @@ pub fn save_config_from_input(
 
     // 只有同一个数据库账号才能复用已保存的密码；换账号后必须重新输入，
     // 否则 B 账号可以在设置页直接继承 A 账号的 WebDAV 凭据。
-    let can_reuse_password =
-        existing.bound_user == db::current_user_key() && username == existing.username;
+    let can_reuse_password = existing.bound_user == db::current_user_key()
+        && username == existing.username;
     let password = match password {
         Some(value) if !value.is_empty() => value,
         _ if can_reuse_password => existing.password.clone(),
@@ -204,8 +206,8 @@ pub async fn test_connection(
 ) -> Result<String, String> {
     let existing = load_config();
     let username = username.trim().to_string();
-    let can_reuse_password =
-        existing.bound_user == db::current_user_key() && username == existing.username;
+    let can_reuse_password = existing.bound_user == db::current_user_key()
+        && username == existing.username;
     let password = match password {
         Some(value) if !value.is_empty() => value,
         _ if can_reuse_password => existing.password.clone(),
@@ -250,8 +252,12 @@ fn normalize_base_url(raw: &str) -> Result<String, String> {
         return Err("请填写 WebDAV 地址".to_string());
     }
     let parsed = reqwest::Url::parse(trimmed).map_err(|_| "WebDAV 地址格式不正确".to_string())?;
-    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && is_private_http_host(&parsed)) {
-        return Err("WebDAV 地址必须使用 https（本机或局域网地址允许 http）".to_string());
+    if parsed.scheme() != "https"
+        && !(parsed.scheme() == "http" && is_private_http_host(&parsed))
+    {
+        return Err(
+            "WebDAV 地址必须使用 https（本机或局域网地址允许 http）".to_string()
+        );
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("WebDAV 地址不能包含用户名或密码，请分别填写".to_string());
@@ -347,8 +353,7 @@ fn build_request(config: &WebdavConfig, method: Method, url: &str) -> reqwest::R
 fn http_error(action: &str, status: StatusCode, body: &str) -> String {
     match status {
         StatusCode::UNAUTHORIZED => {
-            "WebDAV 认证失败：请确认用户名和密码；坚果云请使用「应用密码」而不是登录密码"
-                .to_string()
+            "WebDAV 认证失败：请确认用户名和密码；坚果云请使用「应用密码」而不是登录密码".to_string()
         }
         StatusCode::FORBIDDEN => format!("WebDAV 没有权限（{}）", action),
         StatusCode::NOT_FOUND => format!("WebDAV 路径不存在（{}）", action),
@@ -423,8 +428,12 @@ fn read_manifest_cache() -> Option<ManifestCache> {
 }
 
 fn write_manifest_cache(cache: &ManifestCache) -> Result<(), String> {
-    let bytes = serde_json::to_vec(cache).map_err(|e| format!("序列化清单缓存失败: {}", e))?;
-    write_atomic(&db::data_dir().join("webdav-manifest-cache.json"), &bytes)
+    let bytes = serde_json::to_vec(cache)
+        .map_err(|e| format!("序列化清单缓存失败: {}", e))?;
+    write_atomic(
+        &db::data_dir().join("webdav-manifest-cache.json"),
+        &bytes,
+    )
 }
 
 fn clear_manifest_cache() {
@@ -461,7 +470,8 @@ async fn get_manifest(config: &WebdavConfig) -> Result<(Manifest, bool), String>
             let etag = header_string(&response, "etag");
             let last_modified = header_string(&response, "last-modified");
             if let Some(cache) = cached.as_ref() {
-                let etag_matches = !etag.is_empty() && !cache.etag.is_empty() && etag == cache.etag;
+                let etag_matches =
+                    !etag.is_empty() && !cache.etag.is_empty() && etag == cache.etag;
                 let modified_matches = !last_modified.is_empty()
                     && !cache.last_modified.is_empty()
                     && last_modified == cache.last_modified;
@@ -500,8 +510,12 @@ async fn get_manifest(config: &WebdavConfig) -> Result<(Manifest, bool), String>
     if bytes.is_empty() {
         return Ok((Manifest::default(), true));
     }
-    let mut manifest: Manifest = serde_json::from_slice(&bytes)
-        .map_err(|e| format!("云端同步清单损坏，已停止同步以免覆盖数据：{}", e))?;
+    let mut manifest: Manifest = serde_json::from_slice(&bytes).map_err(|e| {
+        format!(
+            "云端同步清单损坏，已停止同步以免覆盖数据：{}",
+            e
+        )
+    })?;
     if manifest.version > MANIFEST_VERSION {
         return Err("云端同步清单来自更新版本的应用，请先升级 Woo".to_string());
     }
@@ -684,7 +698,11 @@ fn set_meta(key: &str, value: &str) -> Result<(), String> {
     })
 }
 
-fn set_meta_for_user(expected_user: Option<&str>, key: &str, value: &str) -> Result<(), String> {
+fn set_meta_for_user(
+    expected_user: Option<&str>,
+    key: &str,
+    value: &str,
+) -> Result<(), String> {
     db::with_db_for_user(expected_user, |conn| -> Result<(), String> {
         conn.execute(
             "INSERT OR REPLACE INTO sync_meta (key, value) VALUES (?, ?)",
@@ -813,7 +831,8 @@ fn delete_local_rows(
             tx.execute(&format!("DELETE FROM {} WHERE id = ?", table), [id])
                 .map_err(|e| format!("应用墓碑失败 [{}:{}]: {}", table, id, e))?;
         }
-        tx.commit().map_err(|e| format!("提交删除事务失败: {}", e))
+        tx.commit()
+            .map_err(|e| format!("提交删除事务失败: {}", e))
     })?
 }
 
@@ -835,12 +854,14 @@ fn row_deleted(row: &serde_json::Value) -> i64 {
 }
 
 fn hash_row(row: &serde_json::Value) -> Result<String, String> {
-    let text = serde_json::to_string(row).map_err(|e| format!("序列化本地记录失败: {}", e))?;
+    let text = serde_json::to_string(row)
+        .map_err(|e| format!("序列化本地记录失败: {}", e))?;
     Ok(sha256(&text))
 }
 
 fn hash_bytes(bytes: &[u8]) -> Result<String, String> {
-    let text = std::str::from_utf8(bytes).map_err(|e| format!("云端记录编码无效: {}", e))?;
+    let text = std::str::from_utf8(bytes)
+        .map_err(|e| format!("云端记录编码无效: {}", e))?;
     Ok(sha256(text))
 }
 
@@ -945,7 +966,9 @@ pub(crate) async fn sync_with_config(
         for id in known.difference(&local_id_set).cloned().collect::<Vec<_>>() {
             let key = tombstone_key(entity.table, &id);
             if !manifest.tombstones.contains_key(&key) {
-                manifest.tombstones.insert(key, sync_time.clone());
+                manifest
+                    .tombstones
+                    .insert(key, sync_time.clone());
                 manifest_dirty = true;
             }
             // 墓碑生效后清单里不能再保留这条记录，否则 90 天墓碑回收后
@@ -962,10 +985,12 @@ pub(crate) async fn sync_with_config(
             }
         }
 
+
         // 2. 本地已过清理窗口的 deleted=2 → 硬删除 + 墓碑，避免 WebDAV
         // 模式下的回收站数据永远留在本地和远端。
-        let cleanup_cutoff =
-            cutoff_seconds_ago(crate::services::sync_engine::parse_cleanup_seconds());
+        let cleanup_cutoff = cutoff_seconds_ago(
+            crate::services::sync_engine::parse_cleanup_seconds(),
+        );
         let expired: Vec<String> = local_map
             .iter()
             .filter(|(_, row)| {
@@ -1073,11 +1098,7 @@ pub(crate) async fn sync_with_config(
                 .map_err(network_error)?;
             let status = response.status();
             if status == StatusCode::NOT_FOUND {
-                log::warn!(
-                    "[WebDAV] 清单引用的文件不存在，移除陈旧条目 [{}:{}]",
-                    entity.table,
-                    id
-                );
+                log::warn!("[WebDAV] 清单引用的文件不存在，移除陈旧条目 [{}:{}]", entity.table, id);
                 if manifest.entries_mut(entity.dir).remove(&id).is_some() {
                     manifest_dirty = true;
                 }
@@ -1177,14 +1198,12 @@ pub(crate) async fn sync_with_config(
                     let _ = set_meta_for_user(expected_user.as_deref(), META_DIRS_READY, "");
                 }
                 if error.contains("频繁") || error.contains("不可用") {
-                    let until = (Utc::now()
-                        .with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
+                    let until = (Utc::now().with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
                         + Duration::minutes(5))
                     .format("%Y-%m-%dT%H:%M:%S")
                     .to_string();
                     if ensure_session(expected_user).is_ok() {
-                        let _ =
-                            set_meta_for_user(expected_user.as_deref(), META_BACKOFF_UNTIL, &until);
+                        let _ = set_meta_for_user(expected_user.as_deref(), META_BACKOFF_UNTIL, &until);
                     }
                 }
                 first_error = Some(error);
@@ -1203,8 +1222,8 @@ pub(crate) async fn sync_with_config(
         // 截断只阻止推进 last_sync_time，清单本身必须保持与实体文件一致。
         manifest.version = MANIFEST_VERSION;
         manifest.updated_at = sync_time.clone();
-        let bytes =
-            serde_json::to_vec(&manifest).map_err(|e| format!("序列化同步清单失败: {}", e))?;
+        let bytes = serde_json::to_vec(&manifest)
+            .map_err(|e| format!("序列化同步清单失败: {}", e))?;
         match put_bytes_with_headers(&config, &join_path(&root, MANIFEST_FILE), bytes).await {
             Ok((etag, last_modified)) => {
                 manifest_persisted = true;
@@ -1330,7 +1349,9 @@ mod tests {
         let text = serde_json::to_string(&manifest).unwrap();
         let parsed: Manifest = serde_json::from_str(&text).unwrap();
         assert_eq!(parsed.version, MANIFEST_VERSION);
-        assert!(parsed.tombstones.contains_key("note_document:abc"));
+        assert!(parsed
+            .tombstones
+            .contains_key("note_document:abc"));
         assert_eq!(parsed.documents.get("abc").unwrap().deleted, 1);
     }
 
@@ -1343,7 +1364,10 @@ mod tests {
 
     #[test]
     fn tombstone_key_is_table_scoped() {
-        assert_eq!(tombstone_key("note_document", "x"), "note_document:x");
+        assert_eq!(
+            tombstone_key("note_document", "x"),
+            "note_document:x"
+        );
         assert_ne!(
             tombstone_key("note_document", "x"),
             tombstone_key("note_folder", "x")
@@ -1418,19 +1442,13 @@ mod tests {
         let third = sync_now().await.unwrap();
         assert_eq!(third.pulled_count, 2, "new device should pull folder+doc");
         let content: String = db::with_db(|conn| {
-            conn.query_row(
-                "SELECT content FROM note_document WHERE id = 'd1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap()
+            conn.query_row("SELECT content FROM note_document WHERE id = 'd1'", [], |row| row.get(0)).unwrap()
         });
         assert_eq!(content, "<p>正文第二版</p>");
 
         // 设备 B 删除文稿并同步，设备 A 下一轮应收到墓碑。
         db::with_db(|conn| {
-            conn.execute("DELETE FROM note_document WHERE id = 'd1'", [])
-                .unwrap();
+            conn.execute("DELETE FROM note_document WHERE id = 'd1'", []).unwrap();
         });
         let _ = sync_now().await.unwrap();
 
@@ -1438,17 +1456,9 @@ mod tests {
         db::set_data_dir(device_a.clone());
         db::set_current_user(None);
         let fourth = sync_now().await.unwrap();
-        assert!(
-            fourth.tombstone_count >= 1,
-            "device A should apply tombstone"
-        );
+        assert!(fourth.tombstone_count >= 1, "device A should apply tombstone");
         let remaining: i64 = db::with_db(|conn| {
-            conn.query_row(
-                "SELECT COUNT(*) FROM note_document WHERE id = 'd1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap()
+            conn.query_row("SELECT COUNT(*) FROM note_document WHERE id = 'd1'", [], |row| row.get(0)).unwrap()
         });
         assert_eq!(remaining, 0);
 

@@ -1,5 +1,5 @@
 use chrono::FixedOffset;
-use sha2::{Digest, Sha256};
+use sha2::{Sha256, Digest};
 use uuid::Uuid;
 
 /// Generate a UUID v4 (matches utils.cjs newId())

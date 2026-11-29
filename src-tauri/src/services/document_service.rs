@@ -61,9 +61,7 @@ pub(crate) fn extract_first_line_as_title(content: &str) -> String {
 fn sanitize(seg: &str) -> String {
     seg.chars()
         .map(|c| {
-            if c.is_whitespace()
-                || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-            {
+            if c.is_whitespace() || matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') {
                 '_'
             } else {
                 c
@@ -72,11 +70,7 @@ fn sanitize(seg: &str) -> String {
         .collect()
 }
 
-fn restore_folder_chain(
-    conn: &Connection,
-    now: &str,
-    folder_id: Option<&str>,
-) -> Result<(), String> {
+fn restore_folder_chain(conn: &Connection, now: &str, folder_id: Option<&str>) -> Result<(), String> {
     let fid = match folder_id {
         Some(f) => f,
         None => return Ok(()),
@@ -322,11 +316,7 @@ pub(crate) fn create_inner(
     .map_err(|e| e.to_string())?;
 
     let doc = conn
-        .query_row(
-            "SELECT * FROM note_document WHERE id = ?",
-            params![doc_id],
-            doc_from_row,
-        )
+        .query_row("SELECT * FROM note_document WHERE id = ?", params![doc_id], doc_from_row)
         .map_err(|e| e.to_string())?;
     Ok(doc)
 }
@@ -450,20 +440,14 @@ pub fn restore(id: &str) -> Result<(), String> {
 /// Account-bound restore used by the MCP server; the caller holds the
 /// `with_db_for_user` guard.
 pub(crate) fn restore_inner(conn: &Connection, id: &str) -> Result<(), String> {
-    conn.query_row(
-        "SELECT id FROM note_document WHERE id = ?",
-        params![id],
-        |_| Ok(true),
-    )
-    .map_err(|_| "文稿不存在".to_string())?;
+    conn.query_row("SELECT id FROM note_document WHERE id = ?", params![id], |_| Ok(true))
+        .map_err(|_| "文稿不存在".to_string())?;
 
     let now = now_str();
     let folder_id: Option<String> = conn
-        .query_row(
-            "SELECT folder_id FROM note_document WHERE id = ?",
-            params![id],
-            |row| row.get(0),
-        )
+        .query_row("SELECT folder_id FROM note_document WHERE id = ?", params![id], |row| {
+            row.get(0)
+        })
         .map_err(|e| e.to_string())?;
 
     restore_folder_chain(conn, &now, folder_id.as_deref())?;

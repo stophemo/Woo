@@ -349,11 +349,14 @@ pub fn read_persisted_session() -> Option<SupabaseSession> {
     };
     let key = session_file_key();
     // 新键优先；旧版本写的是 `<supabase_url>-auth-token`，按后缀兼容读取。
-    let session_str = map.get(&key).and_then(|value| value.as_str()).or_else(|| {
-        map.iter()
-            .find(|(name, _)| name.ends_with("-auth-token"))
-            .and_then(|(_, value)| value.as_str())
-    });
+    let session_str = map
+        .get(&key)
+        .and_then(|value| value.as_str())
+        .or_else(|| {
+            map.iter()
+                .find(|(name, _)| name.ends_with("-auth-token"))
+                .and_then(|(_, value)| value.as_str())
+        });
     let Some(session_str) = session_str else {
         return None;
     };
@@ -362,10 +365,7 @@ pub fn read_persisted_session() -> Option<SupabaseSession> {
         Err(error) => {
             // 文件已损坏（历史版本退出登录时写过 "{}"）：直接删掉自愈，
             // 否则每次启动都要告警一次，且永远不会被清理。
-            log::warn!(
-                "[Supabase] 会话内容无法解析，已删除损坏的会话文件: {}",
-                error
-            );
+            log::warn!("[Supabase] 会话内容无法解析，已删除损坏的会话文件: {}", error);
             drop(map);
             let _ = std::fs::remove_file(&path);
             None
@@ -412,7 +412,9 @@ pub enum RefreshError {
     Server(String),
 }
 
-pub async fn refresh_session(refresh_token: &str) -> Result<SupabaseSession, RefreshError> {
+pub async fn refresh_session(
+    refresh_token: &str,
+) -> Result<SupabaseSession, RefreshError> {
     let url = format!("{}/auth/v1/token?grant_type=refresh_token", supabase_url());
     let body = serde_json::json!({ "refresh_token": refresh_token });
 
@@ -644,11 +646,7 @@ pub async fn resolve_email_by_username(username: &str) -> Result<String, String>
 // Data API (PostgREST)
 // ============================================================
 
-pub async fn upsert(
-    table: &str,
-    rows: &[serde_json::Value],
-    access_token: &str,
-) -> Result<(), String> {
+pub async fn upsert(table: &str, rows: &[serde_json::Value], access_token: &str) -> Result<(), String> {
     if rows.is_empty() {
         return Ok(());
     }
@@ -669,11 +667,7 @@ pub async fn upsert(
 
         if !resp.status().is_success() {
             let text = resp.text().await.unwrap_or_default();
-            return Err(format!(
-                "上传失败 [{}]: {}",
-                table,
-                extract_data_error(&text)
-            ));
+            return Err(format!("上传失败 [{}]: {}", table, extract_data_error(&text)));
         }
     }
     Ok(())
@@ -729,9 +723,7 @@ pub async fn select(
             table,
             user_id,
             last_sync,
-            cursor
-                .as_ref()
-                .map(|(update_time, id)| (update_time.as_str(), id.as_str())),
+            cursor.as_ref().map(|(update_time, id)| (update_time.as_str(), id.as_str())),
         )?;
 
         let resp = HTTP
@@ -746,11 +738,7 @@ pub async fn select(
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         if !status.is_success() {
-            return Err(format!(
-                "拉取失败 [{}]: {}",
-                table,
-                extract_data_error(&text)
-            ));
+            return Err(format!("拉取失败 [{}]: {}", table, extract_data_error(&text)));
         }
         let mut rows: Vec<serde_json::Value> = if text.trim().is_empty() || text.trim() == "[]" {
             Vec::new()
@@ -795,12 +783,7 @@ pub async fn select(
     Ok(all)
 }
 
-pub async fn delete(
-    table: &str,
-    id_field: &str,
-    ids: &[&str],
-    access_token: &str,
-) -> Result<(), String> {
+pub async fn delete(table: &str, id_field: &str, ids: &[&str], access_token: &str) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
     }
@@ -901,11 +884,7 @@ pub async fn select_tombstones(
     }
 }
 
-pub async fn cleanup_tombstones(
-    user_id: &str,
-    cutoff: &str,
-    access_token: &str,
-) -> Result<(), String> {
+pub async fn cleanup_tombstones(user_id: &str, cutoff: &str, access_token: &str) -> Result<(), String> {
     let url = format!("{}/rest/v1/sync_tombstone", supabase_url());
 
     let params = vec![
