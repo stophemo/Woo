@@ -405,7 +405,30 @@ fn apply_package(
         let new_blocks = parse_strings(&value["newBlocks"]);
         let contents = parse_blocks(&value["blocks"]);
 
+        // 两端从同一批本地文件建立索引时，远端会发送 create_file，而本地
+        // 文件内容其实完全一致。此时不应当制造冲突副本，直接复用本地内容。
+        let expected_content = new_blocks
+            .iter()
+            .try_fold(String::new(), |mut output, hash| {
+                let content = contents.iter().find(|(item, _)| item == hash)?.1.as_str();
+                output.push_str(content);
+                Some(output)
+            });
+        let same_content = expected_content.as_deref().is_some_and(|expected| {
+            safe_path(root, &op.path)
+                .ok()
+                .and_then(|path| std::fs::read_to_string(path).ok())
+                .is_some_and(|current| current == expected)
+        });
+
         let result = match op.kind.as_str() {
+            "create_file" | "replace_blocks" if same_content => {
+                super::index_without_op(
+                    conn,
+                    &op.path,
+                    expected_content.as_deref().unwrap_or_default(),
+                )
+            }
             "create_file" | "replace_blocks" => {
                 match apply_remote_blocks(conn, root, &op.path, &old_blocks, &new_blocks, &contents)
                 {
