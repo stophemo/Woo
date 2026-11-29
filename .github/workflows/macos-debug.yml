@@ -1,4 +1,4 @@
-name: macOS Debug Build
+name: macOS Test Build
 
 on:
   workflow_dispatch:
@@ -28,10 +28,10 @@ jobs:
       - name: 安装前端依赖
         run: npm ci
 
-      - name: 构建 macOS debug App
+      - name: 构建 macOS 测试 App
         env:
           CI: true
-        run: npm run tauri:build -- --debug --target aarch64-apple-darwin --bundles app --no-sign --ci
+        run: npm run tauri:build -- --target aarch64-apple-darwin --bundles app --no-sign --ci
 
       - name: 打包 App
         shell: bash
@@ -40,11 +40,11 @@ jobs:
           APP=$(find src-tauri/target/aarch64-apple-darwin/debug/bundle/macos -maxdepth 1 -name '*.app' | head -1)
           test -n "$APP"
           echo "APP=$APP"
-          ditto -c -k --sequesterRsrc --keepParent "$APP" Woo-debug-macos-arm64.zip
+          ditto -c -k --sequesterRsrc --keepParent "$APP" Woo-test-macos-arm64.zip
 
       - name: 上传 App
         uses: actions/upload-artifact@v4
         with:
-          name: woo-macos-debug
-          path: Woo-debug-macos-arm64.zip
+          name: woo-macos-test
+          path: Woo-test-macos-arm64.zip
           if-no-files-found: error
