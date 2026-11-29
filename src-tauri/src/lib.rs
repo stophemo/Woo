@@ -325,9 +325,11 @@ pub fn run() {
         .plugin(commands::update::android_updater::init())
         .plugin(commands::android_storage::android::init());
 
+    #[cfg(mobile)]
+    let builder = builder.plugin(tauri_plugin_barcode_scanner::init());
+
     builder
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_barcode_scanner::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             #[cfg(desktop)]
