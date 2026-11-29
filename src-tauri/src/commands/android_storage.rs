@@ -67,10 +67,11 @@ pub async fn android_storage_request(
 #[tauri::command(rename_all = "camelCase", rename = "androidStoragePickFolder")]
 pub async fn android_storage_pick_folder(
     app: AppHandle,
+    current_path: Option<String>,
 ) -> Result<CommandResult<PickedFolder>, String> {
     #[cfg(target_os = "android")]
     {
-        return Ok(match android::pick_folder(&app).await {
+        return Ok(match android::pick_folder(&app, current_path).await {
             Ok(path) => CommandResult::success(PickedFolder { path }),
             Err(error) => CommandResult::error(&error),
         });
@@ -78,7 +79,7 @@ pub async fn android_storage_pick_folder(
 
     #[cfg(not(target_os = "android"))]
     {
-        let _ = app;
+        let _ = (app, current_path);
         Ok(CommandResult::error("当前平台不支持 Android 文件夹选择"))
     }
 }
@@ -127,16 +128,25 @@ pub(crate) mod android {
             .map_err(|error| error.to_string())
     }
 
-    pub(super) async fn pick_folder<R: Runtime>(app: &AppHandle<R>) -> Result<String, String> {
+    pub(super) async fn pick_folder<R: Runtime>(
+        app: &AppHandle<R>,
+        current_path: Option<String>,
+    ) -> Result<String, String> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
         struct Picked {
             path: String,
         }
 
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct PickFolderArgs {
+            current_path: Option<String>,
+        }
+
         let handle = app.state::<AndroidStorage<R>>().0.clone();
         let picked: Picked = handle
-            .run_mobile_plugin_async("pickFolder", EmptyArgs {})
+            .run_mobile_plugin_async("pickFolder", PickFolderArgs { current_path })
             .await
             .map_err(|error| error.to_string())?;
         Ok(picked.path)

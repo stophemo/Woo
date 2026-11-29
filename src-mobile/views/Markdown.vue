@@ -176,7 +176,7 @@ async function requestPermission() {
 
 async function pickFolder() {
   try {
-    const result = await invoke<{ path: string }>('androidStoragePickFolder')
+    const result = await invoke<{ path: string }>('androidStoragePickFolder', { currentPath: root.value })
     root.value = result.path
     localStorage.setItem(ROOT_KEY, result.path)
     activePath.value = ''

@@ -13,6 +13,7 @@ import androidx.activity.result.ActivityResult
 import androidx.core.content.ContextCompat
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
 import app.tauri.annotation.TauriPlugin
 import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
@@ -25,6 +26,11 @@ import app.tauri.plugin.Plugin
  * Android 10 及以下检查旧的 WRITE_EXTERNAL_STORAGE 权限。
  * 不在这里做 SAF 目录树；Woo 的 vault 是共享存储中的真实路径。
  */
+@InvokeArg
+class PickFolderArgs {
+  var currentPath: String? = null
+}
+
 @TauriPlugin
 class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
@@ -72,11 +78,28 @@ class StorageAccessPlugin(private val activity: Activity) : Plugin(activity) {
 
   @Command
   fun pickFolder(invoke: Invoke) {
+    val args = invoke.parseArgs(PickFolderArgs::class.java)
     val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
       addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
     }
+
+    // 从当前 vault 打开时，直接把选择器定位到它，避免用户每次从根目录翻。
+    val current = args.currentPath
+    if (!current.isNullOrBlank()) {
+      val root = Environment.getExternalStorageDirectory().absolutePath
+      if (current.startsWith(root)) {
+        val relative = current.removePrefix(root).trim('/')
+        val documentId = if (relative.isEmpty()) "primary:" else "primary:$relative"
+        val initialUri = DocumentsContract.buildTreeDocumentUri(
+          "com.android.externalstorage.documents",
+          documentId
+        )
+        intent.putExtra("android.provider.extra.INITIAL_URI", initialUri)
+      }
+    }
+
     startActivityForResult(invoke, intent, "folderResult")
   }
 
