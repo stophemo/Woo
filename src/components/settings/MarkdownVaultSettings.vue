@@ -66,6 +66,42 @@
     </div>
 
     <div class="md-vault-box">
+      <h4>设备配对</h4>
+      <p class="md-vault-help">
+        在旧设备生成一次性二维码（60 秒有效），新设备扫码或粘贴配对串即可加入。
+        二维码包含同步密钥，等同于临时钥匙，请勿公开发送。
+      </p>
+      <div class="md-vault-actions">
+        <button class="md-vault-btn" :disabled="busy" @click="createPairing">生成配对二维码</button>
+        <button class="md-vault-btn" :disabled="busy" @click="showPairingInput = !showPairingInput">
+          粘贴配对串
+        </button>
+      </div>
+      <div v-if="pairingSvg" class="md-vault-qr" v-html="pairingSvg"></div>
+      <div v-if="pairingPayload" class="md-vault-preview">
+        <textarea v-model="pairingPayload" class="md-vault-textarea" rows="3" readonly></textarea>
+        <div class="md-vault-actions">
+          <button class="md-vault-btn" @click="copyPairing">复制配对串</button>
+        </div>
+      </div>
+      <div v-if="showPairingInput" class="md-vault-preview">
+        <textarea
+          v-model="pairingInput"
+          class="md-vault-textarea"
+          rows="3"
+          placeholder="粘贴 WOO-PAIR:2:..."
+          spellcheck="false"
+        ></textarea>
+        <div class="md-vault-actions">
+          <button class="md-vault-btn primary" :disabled="busy || !pairingInput.trim()" @click="importPairing">
+            导入并加入空间
+          </button>
+        </div>
+      </div>
+      <p v-if="pairingNotice" class="md-vault-notice">{{ pairingNotice }}</p>
+    </div>
+
+    <div class="md-vault-box">
       <h4>恢复码</h4>
       <p class="md-vault-help">
         恢复码只在本地生成和保存，不会以明文上传云端。设备全部丢失时，用它从云端恢复。
@@ -166,6 +202,11 @@ const recoveryInput = ref('')
 const showRecoveryInput = ref(false)
 const recoveryNotice = ref('')
 const snapshotNotice = ref('')
+const pairingSvg = ref('')
+const pairingPayload = ref('')
+const pairingInput = ref('')
+const showPairingInput = ref(false)
+const pairingNotice = ref('')
 
 async function pickRoot() {
   const picked = await open({ directory: true, multiple: false, title: '选择 Markdown 文件夹' })
@@ -226,6 +267,55 @@ async function syncNow() {
 }
 
 onMounted(refreshWatch)
+
+async function createPairing() {
+  if (busy.value) return
+  busy.value = true
+  pairingNotice.value = ''
+  error.value = ''
+  try {
+    const result = await invoke<{ payload: string; svg: string; expiresAt: number }>(
+      'markdown-vault-pairing-create',
+    )
+    pairingPayload.value = result.payload
+    pairingSvg.value = result.svg
+    pairingNotice.value = '二维码 60 秒内有效，生成后请尽快扫码。'
+  } catch (err: any) {
+    error.value = err?.message || '生成配对二维码失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function copyPairing() {
+  if (!pairingPayload.value) return
+  try {
+    await navigator.clipboard.writeText(pairingPayload.value)
+    pairingNotice.value = '配对串已复制。'
+  } catch {
+    pairingNotice.value = '复制失败，请手动选择。'
+  }
+}
+
+async function importPairing() {
+  if (busy.value || !pairingInput.value.trim()) return
+  busy.value = true
+  pairingNotice.value = ''
+  error.value = ''
+  try {
+    const result = await invoke<{ vaultId: string; deviceId: string }>(
+      'markdown-vault-pairing-import',
+      { payload: pairingInput.value.trim() },
+    )
+    pairingNotice.value = `已加入空间 ${result.vaultId}，设备 ${result.deviceId}。`
+    pairingInput.value = ''
+    showPairingInput.value = false
+  } catch (err: any) {
+    error.value = err?.message || '导入配对串失败'
+  } finally {
+    busy.value = false
+  }
+}
 
 async function generateRecovery() {
   if (busy.value) return
@@ -391,6 +481,8 @@ async function runMigration() {
 .md-vault-preview { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .md-vault-preview p { margin: 0; }
 .md-vault-preview ul { margin: 0; padding-left: 18px; color: var(--text-secondary, #8a8a8a); }
+.md-vault-qr { display: flex; align-items: center; justify-content: center; padding: 8px; background: #fff; border-radius: 10px; }
+.md-vault-qr svg { width: 240px; height: 240px; }
 .md-vault-textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border-color, #d9d9d9); border-radius: 8px; background: var(--bg-primary, #fff); color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; resize: vertical; overflow-wrap: anywhere; }
 .md-vault-warning { color: #b26a00; }
 </style>

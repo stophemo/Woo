@@ -531,6 +531,8 @@ pub fn run() {
             commands::markdown_vault::markdown_vault_recovery_restore,
             commands::markdown_vault::markdown_vault_snapshot_create,
             commands::markdown_vault::markdown_vault_snapshot_restore,
+            commands::markdown_vault::markdown_vault_pairing_create,
+            commands::markdown_vault::markdown_vault_pairing_import,
             // Version
             commands::version::version_list,
             commands::version::version_get,

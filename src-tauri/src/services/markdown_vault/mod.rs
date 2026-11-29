@@ -3,6 +3,7 @@
 //! 本地 `.md` 是事实源，SQLite 只保存块与索引；本模块不改变现有 WebDAV 同步。
 
 pub mod blocks;
+pub mod pairing;
 pub mod recovery;
 pub mod sync;
 

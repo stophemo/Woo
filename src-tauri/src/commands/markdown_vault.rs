@@ -170,3 +170,22 @@ pub async fn markdown_vault_snapshot_restore(root: String) -> Result<CommandResu
         },
     )
 }
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultPairingCreate")]
+pub async fn markdown_vault_pairing_create(
+) -> Result<CommandResult<markdown_vault::pairing::PairingCreated>, String> {
+    Ok(match markdown_vault::pairing::create() {
+        Ok(value) => CommandResult::success(value),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultPairingImport")]
+pub async fn markdown_vault_pairing_import(
+    payload: String,
+) -> Result<CommandResult<markdown_vault::recovery::RecoveryRestored>, String> {
+    Ok(match markdown_vault::pairing::import(&payload) {
+        Ok(value) => CommandResult::success(value),
+        Err(error) => CommandResult::error(&error),
+    })
+}
