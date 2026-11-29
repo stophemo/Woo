@@ -11,8 +11,9 @@ use tauri::{Emitter, Manager};
 #[cfg(target_os = "android")]
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+/// 自动更新使用固定的 `updates` 预发布通道；主 Release 只放手动安装包。
 const UPDATE_MANIFEST_URL: &str =
-    "https://github.com/stophemo/Woo/releases/latest/download/latest.json";
+    "https://github.com/stophemo/Woo/releases/download/updates/latest.json";
 const ANDROID_RELEASE_BASE_URL: &str = "https://github.com/stophemo/Woo/releases/download";
 #[cfg(target_os = "android")]
 const MOBILE_UPDATE_PROGRESS_EVENT: &str = "mobile-update-download-progress";
@@ -421,7 +422,7 @@ pub(crate) mod android_updater {
 mod tests {
     use super::{
         fallback_android_download_url, trusted_android_download_url,
-        trusted_android_download_url_for_version,
+        trusted_android_download_url_for_version, UPDATE_MANIFEST_URL,
     };
     use semver::Version;
 
@@ -469,5 +470,13 @@ mod tests {
             Some(matching)
         );
         assert!(trusted_android_download_url_for_version(mismatched, &version).is_none());
+    }
+
+    #[test]
+    fn update_manifest_uses_the_updates_channel() {
+        assert_eq!(
+            UPDATE_MANIFEST_URL,
+            "https://github.com/stophemo/Woo/releases/download/updates/latest.json"
+        );
     }
 }
