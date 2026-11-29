@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
+import { cancel as cancelScan, checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
 import webdavSpaceApi, { type WebdavSpaceConfigView } from '../../src/services/webdavSpaceApi'
 import { invoke } from '../../src/services/api'
 import {
@@ -67,16 +67,22 @@ async function saveAccount() {
   }
 }
 
+function setScanMode(active: boolean) {
+  document.documentElement.classList.toggle('woo-scanning', active)
+  document.body.classList.toggle('woo-scanning', active)
+}
+
 async function scanDevice() {
   if (scanning.value) return
   scanning.value = true
   notice.value = ''
   error.value = ''
+  setScanMode(true)
   try {
     let permission = await checkPermissions()
     if (permission !== 'granted') permission = await requestPermissions()
     if (permission !== 'granted') throw new Error('需要相机权限才能扫码')
-    const result = await scan({ windowed: false, formats: [Format.QRCode] })
+    const result = await scan({ windowed: true, formats: [Format.QRCode] })
     if (!result?.content) throw new Error('没有识别到二维码')
     await invoke('markdownVaultPairingImport', { payload: result.content })
     await loadConfig()
@@ -85,7 +91,16 @@ async function scanDevice() {
   } catch (err: any) {
     error.value = err?.message || '扫码失败'
   } finally {
+    setScanMode(false)
     scanning.value = false
+  }
+}
+
+async function cancelScanner() {
+  try {
+    await cancelScan()
+  } catch {
+    // 相机可能已经退出。
   }
 }
 
@@ -100,6 +115,7 @@ onMounted(async () => {
 
 <template>
   <div class="sync-page">
+    <div v-show="!scanning" class="sync-content">
     <van-nav-bar title="同步" left-arrow fixed placeholder @click-left="router.back()" />
 
     <p class="hint">
@@ -154,11 +170,31 @@ onMounted(async () => {
       cancel-text="取消"
       @select="onProviderSelect"
     />
+    </div>
+
+    <div v-if="scanning" class="scan-overlay">
+      <div class="scan-frame"></div>
+      <p class="scan-text">把 Mac 屏幕上的二维码放进框内</p>
+      <button class="scan-cancel" @click="cancelScanner">取消</button>
+    </div>
   </div>
 </template>
 
+<style>
+html.woo-scanning, body.woo-scanning, html.woo-scanning #app,
+html.woo-scanning #app > *, html.woo-scanning .sync-page,
+html.woo-scanning .sync-content {
+  background: transparent !important;
+}
+</style>
+
 <style scoped>
 .sync-page { padding: 12px 0 32px; display: flex; flex-direction: column; gap: 12px; }
+.sync-content { display: flex; flex-direction: column; gap: 12px; padding-bottom: 32px; }
+.scan-overlay { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: transparent; }
+.scan-frame { width: 68vw; height: 68vw; max-width: 280px; max-height: 280px; border: 3px solid rgba(255,255,255,.9); border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0,0,0,.35); }
+.scan-text { color: #fff; font-size: 14px; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+.scan-cancel { padding: 8px 22px; border: 1px solid rgba(255,255,255,.7); border-radius: 20px; background: rgba(0,0,0,.35); color: #fff; font-size: 14px; }
 .hint { margin: 0 16px; color: var(--van-text-color-2); font-size: 12px; line-height: 1.6; }
 .hint.error { color: var(--van-danger-color, #c0392b); }
 .hint-block { padding: 8px 16px 12px; color: var(--van-text-color-2); font-size: 11px; line-height: 1.6; }
