@@ -443,7 +443,12 @@ impl RemoteStore for WebdavClient {
                 true,
             )
             .await?;
-        if status.is_success() || status == StatusCode::METHOD_NOT_ALLOWED {
+        // 坚果云等 WebDAV 服务对已存在目录返回 409/405，而不是 201；
+        // ensure_collection 会逐级创建，父目录此时已经存在，可以视为成功。
+        if status.is_success()
+            || status == StatusCode::METHOD_NOT_ALLOWED
+            || status == StatusCode::CONFLICT
+        {
             return Ok(());
         }
         Err(Self::map_status("创建目录", status))

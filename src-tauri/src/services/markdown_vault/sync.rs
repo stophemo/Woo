@@ -190,7 +190,7 @@ async fn upload(
     let bytes =
         serde_json::to_vec(&envelope).map_err(|error| format!("序列化加密操作失败：{error}"))?;
     store
-        .put(&format!("{root}/{seq:08}.json.enc"), &bytes, false)
+        .put(&format!("{root}/{seq:08}.json.enc"), &bytes, true)
         .await
         .map_err(|error| error.to_string())?;
 
@@ -214,7 +214,7 @@ async fn upload(
     let state_bytes = serde_json::to_vec(&state_envelope)
         .map_err(|error| format!("序列化加密同步状态失败：{error}"))?;
     store
-        .put(&state_path(vault_id, device_id), &state_bytes, false)
+        .put(&state_path(vault_id, device_id), &state_bytes, true)
         .await
         .map_err(|error| error.to_string())
 }
