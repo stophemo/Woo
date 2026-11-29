@@ -4,6 +4,7 @@ import { useRouter, useRoute } from 'vue-router'
 import { showToast } from 'vant'
 import { listen } from '@tauri-apps/api/event'
 import { useSyncStore } from '../src/stores/sync'
+import { invoke } from '../src/services/api'
 import { useWorkspaceStore } from '../src/stores/workspace'
 import { useLockStore } from '../src/stores/lock'
 import { useThemeStore, type ThemeMode } from '../src/stores/theme'
@@ -99,7 +100,21 @@ onMounted(async () => {
   void lockStore.bootstrap().catch(() => {})
   // WebDAV 同步空间启用时后台补一轮同步，不阻塞本地文稿。
   void startSyncIfConfigured()
+  void initMarkdownVault()
 })
+
+// 上次选过 Markdown 文件夹时，启动即恢复索引并补一轮增量同步。
+async function initMarkdownVault() {
+  const root = localStorage.getItem('woo.markdownVault.root') || ''
+  if (!root) return
+  try {
+    await invoke('markdownVaultScan', { root })
+    await invoke('markdownVaultWatchStart', { root })
+    void invoke('markdownVaultSyncNow', { root }).catch(() => {})
+  } catch {
+    // 文件夹不可用时保持静默，用户可在「Markdown 文件库」重新选择。
+  }
+}
 </script>
 
 <template>
