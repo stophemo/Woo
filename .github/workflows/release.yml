@@ -664,7 +664,7 @@ jobs:
           if [ -f "$TITLE_FILE" ]; then
             TITLE=$(head -n1 "$TITLE_FILE")
           else
-            TITLE="无我笔记 v${{ needs.meta.outputs.version }}"
+            TITLE="v${{ needs.meta.outputs.version }}"
           fi
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
