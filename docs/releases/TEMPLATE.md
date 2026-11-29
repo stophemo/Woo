@@ -1,7 +1,7 @@
 # 发布说明模板
 
 > 复制为 `docs/releases/vX.Y.Z.md`，发布时自动使用。
-> 标题可写在 `docs/releases/vX.Y.Z.title`（一行），不写则用 `vX.Y.Z`。
+> 标题可写在 `docs/releases/vX.Y.Z.title`（一行），不写则用 `Woo vX.Y.Z`。
 
 ## 安装
 
