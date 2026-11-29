@@ -69,10 +69,6 @@ async function saveAccount() {
 
 async function scanDevice() {
   if (scanning.value) return
-  if (!config.value?.account.configured) {
-    showToast('先保存 WebDAV 账号')
-    return
-  }
   scanning.value = true
   notice.value = ''
   error.value = ''
@@ -128,10 +124,10 @@ onMounted(async () => {
       <div class="hint-block">{{ currentProvider.passwordHint }}</div>
     </van-cell-group>
 
-    <van-cell-group v-if="config?.account.configured" inset title="添加设备">
+    <van-cell-group inset title="添加设备">
       <van-cell
         title="扫码添加设备"
-        label="扫描 Mac 上「添加设备」生成的二维码"
+        label="扫描 Mac 上「添加设备」生成的二维码，会自动带入 WebDAV 账号"
         is-link
         :value="scanning ? '扫描中…' : ''"
         @click="scanDevice"
