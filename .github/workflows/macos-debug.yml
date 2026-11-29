@@ -1,0 +1,50 @@
+name: macOS Debug Build
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: 安装 Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: 缓存 Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 构建 macOS debug App
+        env:
+          CI: true
+        run: npm run tauri:build -- --debug --target aarch64-apple-darwin --bundles app --no-sign --ci
+
+      - name: 打包 App
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP=$(find src-tauri/target/aarch64-apple-darwin/debug/bundle/macos -maxdepth 1 -name '*.app' | head -1)
+          test -n "$APP"
+          echo "APP=$APP"
+          ditto -c -k --sequesterRsrc --keepParent "$APP" Woo-debug-macos-arm64.zip
+
+      - name: 上传 App
+        uses: actions/upload-artifact@v4
+        with:
+          name: woo-macos-debug
+          path: Woo-debug-macos-arm64.zip
+          if-no-files-found: error
