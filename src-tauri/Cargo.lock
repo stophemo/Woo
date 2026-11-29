@@ -6729,7 +6729,7 @@ dependencies = [
 
 [[package]]
 name = "woo-tauri"
-version = "0.9.3"
+version = "0.9.0"
 dependencies = [
  "ammonia",
  "argon2",
