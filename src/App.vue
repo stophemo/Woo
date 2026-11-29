@@ -78,6 +78,7 @@ import MobileDocumentDrawer from './components/layout/MobileDocumentDrawer.vue'
 import { useThemeStore } from './stores/theme'
 import { useWorkspaceStore } from './stores/workspace'
 import { useSyncStore } from './stores/sync'
+import { invoke } from './services/api'
 import { isModKey } from './config/shortcutUtils'
 import type { SettingsSection } from './config/menus'
 import { useLockStore } from './stores/lock'
@@ -232,6 +233,21 @@ async function initApp() {
       void syncStore.triggerSync()
     }
   })
+
+  void initMarkdownVault()
+}
+
+// 上次选过 Markdown 文件夹时，启动即恢复索引和监听，不需要先打开文件库。
+async function initMarkdownVault() {
+  const root = localStorage.getItem('woo.markdownVault.root')
+  if (!root) return
+  try {
+    await invoke('markdownVaultScan', { root })
+    await invoke('markdownVaultWatchStart', { root })
+    void invoke('markdownVaultSyncNow', { root }).catch(() => {})
+  } catch {
+    // 文件夹被移动或暂不可用时，不阻塞主界面；用户打开文件库后可重新选择。
+  }
 }
 
 const syncToast = ref({ visible: false, message: '', type: 'success' })
