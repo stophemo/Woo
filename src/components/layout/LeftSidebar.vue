@@ -108,7 +108,7 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   close: []
-  openVault: []
+  'open-vault': []
 }>()
 
 const store = useWorkspaceStore()
