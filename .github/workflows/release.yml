@@ -660,6 +660,25 @@ jobs:
         shell: bash
         run: |
           TAG="${{ needs.meta.outputs.tag }}"
+          TITLE_FILE="docs/releases/${TAG}.title"
+          if [ -f "$TITLE_FILE" ]; then
+            TITLE=$(head -n1 "$TITLE_FILE")
+          else
+            TITLE="无我笔记 v${{ needs.meta.outputs.version }}"
+          fi
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+          NOTES_FILE="docs/releases/${TAG}.md"
+          if [ -f "$NOTES_FILE" ]; then
+            {
+              echo "notes<<EOF"
+              cat "$NOTES_FILE"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
+            echo "✓ 使用自定义发布说明: $NOTES_FILE"
+            exit 0
+          fi
+
           PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
           WINDOWS_NOTICE="> 🪟 Windows 版暂停维护，本版本不提供 Windows 安装包与自动更新；已安装的旧版本仍可继续使用。"
 
@@ -789,22 +808,23 @@ jobs:
             exit 1
           fi
 
-          mkdir -p release
+          mkdir -p release release-updates
           cp "$MAC_DMG" "release/$MAC_DOWNLOAD_NAME"
-          cp "$MAC_UPDATER" "release/$MAC_UPDATER_DOWNLOAD_NAME"
           cp "$ANDROID_APK" "release/$ANDROID_DOWNLOAD_NAME"
+          cp "$MAC_UPDATER" "release-updates/$MAC_UPDATER_DOWNLOAD_NAME"
           # Windows 版暂停维护：保留 CI 构建与产物校验，不公开安装包。
 
           MAC_NAME="$(basename "$MAC_DMG")"
 
           RELEASE_BASE_URL="${SERVER_URL}/${REPOSITORY}/releases/download/${TAG}"
+          UPDATES_BASE_URL="${SERVER_URL}/${REPOSITORY}/releases/download/updates"
           PUB_DATE="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
           MAC_SIGNATURE="$(tr -d '\r\n' < "$MAC_UPDATER_SIG")"
           jq -n \
             --arg version "$VERSION" \
             --arg notes "$NOTES" \
             --arg pubDate "$PUB_DATE" \
-            --arg macUrl "$RELEASE_BASE_URL/$MAC_UPDATER_DOWNLOAD_NAME" \
+            --arg macUrl "$UPDATES_BASE_URL/$MAC_UPDATER_DOWNLOAD_NAME" \
             --arg macSignature "$MAC_SIGNATURE" \
             --arg androidUrl "$RELEASE_BASE_URL/$ANDROID_DOWNLOAD_NAME" \
             '{
@@ -815,15 +835,15 @@ jobs:
               platforms: {
                 "darwin-aarch64": { url: $macUrl, signature: $macSignature }
               }
-            }' > "release/$LATEST_NAME"
-          jq empty "release/$LATEST_NAME"
+            }' > "release-updates/$LATEST_NAME"
+          jq empty "release-updates/$LATEST_NAME"
 
           echo "mac_name=$MAC_NAME" >> "$GITHUB_OUTPUT"
           echo "mac_download_name=$MAC_DOWNLOAD_NAME" >> "$GITHUB_OUTPUT"
           echo "mac_updater_download_name=$MAC_UPDATER_DOWNLOAD_NAME" >> "$GITHUB_OUTPUT"
           echo "android_download_name=$ANDROID_DOWNLOAD_NAME" >> "$GITHUB_OUTPUT"
           echo "latest_name=$LATEST_NAME" >> "$GITHUB_OUTPUT"
-          ls -lh release/
+          ls -lh release/ release-updates/
 
       - name: 创建 GitHub Release
         shell: bash
@@ -831,22 +851,27 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.meta.outputs.tag }}
           NOTES: ${{ steps.notes.outputs.notes }}
+          TITLE: ${{ steps.notes.outputs.title }}
           IS_MANUAL: ${{ needs.meta.outputs.is_manual }}
           MAC_NAME: ${{ steps.assets.outputs.mac_name }}
           MAC_DOWNLOAD_NAME: ${{ steps.assets.outputs.mac_download_name }}
           MAC_UPDATER_DOWNLOAD_NAME: ${{ steps.assets.outputs.mac_updater_download_name }}
           ANDROID_DOWNLOAD_NAME: ${{ steps.assets.outputs.android_download_name }}
           LATEST_NAME: ${{ steps.assets.outputs.latest_name }}
+          SERVER_URL: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
 
           FILES=(
             "release/$MAC_DOWNLOAD_NAME"
-            "release/$MAC_UPDATER_DOWNLOAD_NAME"
             "release/$ANDROID_DOWNLOAD_NAME"
-            "release/$LATEST_NAME"
           )
-          for FILE in "${FILES[@]}"; do
+          UPDATES_FILES=(
+            "release-updates/$MAC_UPDATER_DOWNLOAD_NAME"
+            "release-updates/$LATEST_NAME"
+          )
+          for FILE in "${FILES[@]}" "${UPDATES_FILES[@]}"; do
             if [[ ! -f "$FILE" ]]; then
               echo "错误: 缺少发布白名单文件: $FILE" >&2
               exit 1
@@ -879,7 +904,7 @@ jobs:
           else
             echo "创建 Release $TAG..."
             gh release create "$TAG" \
-              --title "无我笔记 v${{ needs.meta.outputs.version }}" \
+              --title "$TITLE" \
               --notes "$NOTES" \
               --draft="$DRAFT_FLAG" \
               --prerelease="$PRERELEASE_FLAG" \
@@ -888,9 +913,7 @@ jobs:
 
           WHITELIST=(
             "$MAC_DOWNLOAD_NAME"
-            "$MAC_UPDATER_DOWNLOAD_NAME"
             "$ANDROID_DOWNLOAD_NAME"
-            "$LATEST_NAME"
           )
           REMOTE_ASSETS="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
           for EXPECTED_NAME in "${WHITELIST[@]}"; do
@@ -931,5 +954,21 @@ jobs:
             fi
           done
 
-          gh release edit "$TAG" --notes "$NOTES"
+          gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+
+          UPDATES_NOTES="此 Release 仅存放应用内自动更新文件，请勿手动下载。正式安装包请前往 ${SERVER_URL}/${REPOSITORY}/releases/tag/${TAG}。"
+          if gh release view updates >/dev/null 2>&1; then
+            echo "更新自动更新通道..."
+            gh release upload updates "${UPDATES_FILES[@]}" --clobber
+            gh release edit updates --title "自动更新通道" --notes "$UPDATES_NOTES"
+          else
+            echo "创建自动更新通道..."
+            gh release create updates \
+              --title "自动更新通道" \
+              --notes "$UPDATES_NOTES" \
+              --prerelease \
+              --target "$TAG" \
+              "${UPDATES_FILES[@]}"
+          fi
+
           echo "✓ Release 发布完成: $TAG"
