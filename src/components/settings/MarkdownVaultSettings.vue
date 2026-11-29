@@ -64,6 +64,54 @@
       <p v-if="migrateNotice" class="md-vault-notice">{{ migrateNotice }}</p>
       <p v-if="migrateError" class="md-vault-error">{{ migrateError }}</p>
     </div>
+
+    <div class="md-vault-box">
+      <h4>恢复码</h4>
+      <p class="md-vault-help">
+        恢复码只在本地生成和保存，不会以明文上传云端。设备全部丢失时，用它从云端恢复。
+        请存到密码管理器、U 盘或纸上，不要只放在这台设备。
+      </p>
+      <div class="md-vault-actions">
+        <button class="md-vault-btn" :disabled="busy" @click="generateRecovery">生成恢复码</button>
+        <button class="md-vault-btn" :disabled="busy" @click="showRecoveryInput = !showRecoveryInput">
+          用恢复码恢复
+        </button>
+      </div>
+      <div v-if="recoveryCode" class="md-vault-preview">
+        <p>请把下面这串码保存到设备之外：</p>
+        <code class="md-vault-path">{{ recoveryCode }}</code>
+        <div class="md-vault-actions">
+          <button class="md-vault-btn" @click="copyRecovery">复制恢复码</button>
+        </div>
+      </div>
+      <div v-if="showRecoveryInput" class="md-vault-preview">
+        <textarea
+          v-model="recoveryInput"
+          class="md-vault-textarea"
+          rows="3"
+          placeholder="粘贴恢复码"
+          spellcheck="false"
+        ></textarea>
+        <div class="md-vault-actions">
+          <button class="md-vault-btn primary" :disabled="busy || !recoveryInput.trim()" @click="restoreRecovery">
+            恢复并加入空间
+          </button>
+        </div>
+      </div>
+      <p v-if="recoveryNotice" class="md-vault-notice">{{ recoveryNotice }}</p>
+    </div>
+
+    <div class="md-vault-box">
+      <h4>快照</h4>
+      <p class="md-vault-help">
+        把当前文件夹打包成加密快照上传到云端；恢复时会把快照内容写回本地，冲突文件保留副本。
+      </p>
+      <div class="md-vault-actions">
+        <button class="md-vault-btn" :disabled="busy || !root" @click="createSnapshot">创建快照</button>
+        <button class="md-vault-btn danger" :disabled="busy || !root" @click="restoreSnapshot">从快照恢复</button>
+      </div>
+      <p v-if="snapshotNotice" class="md-vault-notice">{{ snapshotNotice }}</p>
+    </div>
   </div>
 </template>
 
@@ -113,6 +161,11 @@ const migrateNotice = ref('')
 const migrateError = ref('')
 const watching = ref(false)
 const syncNotice = ref('')
+const recoveryCode = ref('')
+const recoveryInput = ref('')
+const showRecoveryInput = ref(false)
+const recoveryNotice = ref('')
+const snapshotNotice = ref('')
 
 async function pickRoot() {
   const picked = await open({ directory: true, multiple: false, title: '选择 Markdown 文件夹' })
@@ -173,6 +226,87 @@ async function syncNow() {
 }
 
 onMounted(refreshWatch)
+
+async function generateRecovery() {
+  if (busy.value) return
+  busy.value = true
+  recoveryNotice.value = ''
+  error.value = ''
+  try {
+    const result = await invoke<{ code: string; localPath: string; uploaded: boolean }>(
+      'markdown-vault-recovery-generate',
+    )
+    recoveryCode.value = result.code
+    recoveryNotice.value = result.uploaded
+      ? '恢复码已生成，并已把加密恢复文件上传云端。'
+      : '恢复码已生成，但上传云端失败；请检查同步空间配置。'
+  } catch (err: any) {
+    error.value = err?.message || '生成恢复码失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function copyRecovery() {
+  if (!recoveryCode.value) return
+  try {
+    await navigator.clipboard.writeText(recoveryCode.value)
+    recoveryNotice.value = '恢复码已复制，请存到设备之外。'
+  } catch {
+    recoveryNotice.value = '复制失败，请手动选择上面的恢复码。'
+  }
+}
+
+async function restoreRecovery() {
+  if (busy.value || !recoveryInput.value.trim()) return
+  busy.value = true
+  recoveryNotice.value = ''
+  error.value = ''
+  try {
+    const result = await invoke<{ vaultId: string; deviceId: string }>(
+      'markdown-vault-recovery-restore',
+      { code: recoveryInput.value.trim() },
+    )
+    recoveryNotice.value = `已恢复到空间 ${result.vaultId}，设备 ${result.deviceId}。`
+    recoveryInput.value = ''
+    showRecoveryInput.value = false
+  } catch (err: any) {
+    error.value = err?.message || '恢复失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function createSnapshot() {
+  if (!root.value || busy.value) return
+  busy.value = true
+  snapshotNotice.value = ''
+  error.value = ''
+  try {
+    const count = await invoke<number>('markdown-vault-snapshot-create', { root: root.value })
+    snapshotNotice.value = `快照已创建，共 ${count} 个文件。`
+  } catch (err: any) {
+    error.value = err?.message || '创建快照失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function restoreSnapshot() {
+  if (!root.value || busy.value) return
+  if (!window.confirm('从云端快照恢复会覆盖本地同名文件；内容不同时会先保留冲突副本。继续吗？')) return
+  busy.value = true
+  snapshotNotice.value = ''
+  error.value = ''
+  try {
+    const count = await invoke<number>('markdown-vault-snapshot-restore', { root: root.value })
+    snapshotNotice.value = `快照恢复完成，共写入 ${count} 个文件。`
+  } catch (err: any) {
+    error.value = err?.message || '恢复快照失败'
+  } finally {
+    busy.value = false
+  }
+}
 
 async function scan() {
   if (!root.value || busy.value) return
@@ -257,5 +391,6 @@ async function runMigration() {
 .md-vault-preview { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .md-vault-preview p { margin: 0; }
 .md-vault-preview ul { margin: 0; padding-left: 18px; color: var(--text-secondary, #8a8a8a); }
+.md-vault-textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--border-color, #d9d9d9); border-radius: 8px; background: var(--bg-primary, #fff); color: inherit; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.5; resize: vertical; overflow-wrap: anywhere; }
 .md-vault-warning { color: #b26a00; }
 </style>

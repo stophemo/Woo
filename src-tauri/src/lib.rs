@@ -527,6 +527,10 @@ pub fn run() {
             commands::markdown_vault::markdown_vault_watch_stop,
             commands::markdown_vault::markdown_vault_watch_status,
             commands::markdown_vault::markdown_vault_sync_now,
+            commands::markdown_vault::markdown_vault_recovery_generate,
+            commands::markdown_vault::markdown_vault_recovery_restore,
+            commands::markdown_vault::markdown_vault_snapshot_create,
+            commands::markdown_vault::markdown_vault_snapshot_restore,
             // Version
             commands::version::version_list,
             commands::version::version_get,

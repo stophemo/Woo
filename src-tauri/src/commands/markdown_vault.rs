@@ -131,3 +131,42 @@ pub async fn markdown_vault_sync_now(
         },
     )
 }
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultRecoveryGenerate")]
+pub async fn markdown_vault_recovery_generate(
+) -> Result<CommandResult<markdown_vault::recovery::RecoveryGenerated>, String> {
+    Ok(match markdown_vault::recovery::generate().await {
+        Ok(value) => CommandResult::success(value),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultRecoveryRestore")]
+pub async fn markdown_vault_recovery_restore(
+    code: String,
+) -> Result<CommandResult<markdown_vault::recovery::RecoveryRestored>, String> {
+    Ok(match markdown_vault::recovery::restore(&code).await {
+        Ok(value) => CommandResult::success(value),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultSnapshotCreate")]
+pub async fn markdown_vault_snapshot_create(root: String) -> Result<CommandResult<usize>, String> {
+    Ok(
+        match markdown_vault::sync::snapshot_create(Path::new(&root)).await {
+            Ok(count) => CommandResult::success(count),
+            Err(error) => CommandResult::error(&error),
+        },
+    )
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultSnapshotRestore")]
+pub async fn markdown_vault_snapshot_restore(root: String) -> Result<CommandResult<usize>, String> {
+    Ok(
+        match markdown_vault::sync::snapshot_restore(Path::new(&root)).await {
+            Ok(count) => CommandResult::success(count),
+            Err(error) => CommandResult::error(&error),
+        },
+    )
+}

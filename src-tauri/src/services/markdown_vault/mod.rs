@@ -3,6 +3,7 @@
 //! 本地 `.md` 是事实源，SQLite 只保存块与索引；本模块不改变现有 WebDAV 同步。
 
 pub mod blocks;
+pub mod recovery;
 pub mod sync;
 
 #[cfg(desktop)]
@@ -121,7 +122,11 @@ fn is_markdown(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn collect_markdown_files(_root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+pub(crate) fn collect_markdown_files(
+    _root: &Path,
+    dir: &Path,
+    out: &mut Vec<PathBuf>,
+) -> Result<(), String> {
     let entries =
         fs::read_dir(dir).map_err(|error| format!("读取目录失败 {}：{error}", dir.display()))?;
     for entry in entries {
@@ -143,7 +148,7 @@ fn collect_markdown_files(_root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> R
     Ok(())
 }
 
-fn relative_path(root: &Path, path: &Path) -> Result<String, String> {
+pub(crate) fn relative_path(root: &Path, path: &Path) -> Result<String, String> {
     path.strip_prefix(root)
         .map(|value| value.to_string_lossy().replace('\\', "/"))
         .map_err(|_| format!("文件不在 vault 目录内：{}", path.display()))
@@ -589,6 +594,13 @@ pub fn watch_root() -> Option<PathBuf> {
 
 pub fn watch_running() -> bool {
     WATCH_RUNNING.load(Ordering::SeqCst)
+}
+
+/// 只更新本地索引，不生成同步操作；用于快照恢复。
+pub(crate) fn index_without_op(conn: &Connection, rel: &str, content: &str) -> Result<(), String> {
+    ensure_schema(conn)?;
+    write_file_index(conn, rel, content)?;
+    Ok(())
 }
 
 #[cfg(test)]

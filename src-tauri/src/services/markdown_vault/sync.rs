@@ -38,6 +38,22 @@ struct MvPackage {
     ops: Vec<MvOp>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SnapshotFile {
+    path: String,
+    content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Snapshot {
+    protocol: u32,
+    vault_id: String,
+    created_at: String,
+    files: Vec<SnapshotFile>,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSummary {
@@ -371,4 +387,107 @@ pub async fn sync_now(root: &Path) -> Result<SyncSummary, String> {
     }
 
     Ok(summary)
+}
+
+fn snapshot_path(vault_id: &str) -> String {
+    format!("v2/{vault_id}/mv/snapshot.json.enc")
+}
+
+pub async fn snapshot_create(root: &Path) -> Result<usize, String> {
+    let account = account::configured_account()?
+        .ok_or_else(|| "请先在同步空间里配置 WebDAV 账号".to_string())?;
+    let identity = identity::configured_identity()?
+        .ok_or_else(|| "请先在同步空间里加入或创建空间".to_string())?;
+    let vault_key = identity::decode_vault_key(&identity)?;
+    let client = WebdavClient::new(
+        &account.endpoint,
+        &account.username,
+        &account.app_password,
+        false,
+        Duration::from_millis(300),
+    )?;
+
+    let mut files = Vec::new();
+    super::collect_markdown_files(root, root, &mut files)?;
+    let mut snapshot_files = Vec::with_capacity(files.len());
+    for path in files {
+        let rel = super::relative_path(root, &path)?;
+        let content = std::fs::read_to_string(&path)
+            .map_err(|error| format!("读取文件失败 {}：{error}", path.display()))?;
+        snapshot_files.push(SnapshotFile { path: rel, content });
+    }
+    let snapshot = Snapshot {
+        protocol: PROTOCOL,
+        vault_id: identity.vault_id.clone(),
+        created_at: chrono::Utc::now().to_rfc3339(),
+        files: snapshot_files,
+    };
+    let plaintext =
+        serde_json::to_vec(&snapshot).map_err(|error| format!("序列化快照失败：{error}"))?;
+    let envelope = aes256_gcm_seal(
+        &plaintext,
+        &vault_key,
+        None,
+        format!("woo-mv-snapshot-v1|{}", identity.vault_id).as_bytes(),
+    )?;
+    let bytes =
+        serde_json::to_vec(&envelope).map_err(|error| format!("序列化加密快照失败：{error}"))?;
+    ensure_collection(&client, &format!("v2/{}/mv", identity.vault_id))
+        .await
+        .map_err(|error| error.to_string())?;
+    client
+        .put(&snapshot_path(&identity.vault_id), &bytes, false)
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(snapshot.files.len())
+}
+
+pub async fn snapshot_restore(root: &Path) -> Result<usize, String> {
+    let account = account::configured_account()?
+        .ok_or_else(|| "请先在同步空间里配置 WebDAV 账号".to_string())?;
+    let identity = identity::configured_identity()?
+        .ok_or_else(|| "请先在同步空间里加入或创建空间".to_string())?;
+    let vault_key = identity::decode_vault_key(&identity)?;
+    let client = WebdavClient::new(
+        &account.endpoint,
+        &account.username,
+        &account.app_password,
+        false,
+        Duration::from_millis(300),
+    )?;
+    let Some(bytes) = client
+        .get(&snapshot_path(&identity.vault_id))
+        .await
+        .map_err(|error| error.to_string())?
+    else {
+        return Err("云端还没有快照".to_string());
+    };
+    let envelope: EncryptedEnvelope =
+        serde_json::from_slice(&bytes).map_err(|error| format!("解析快照失败：{error}"))?;
+    let plaintext = aes256_gcm_open(
+        &envelope,
+        &vault_key,
+        format!("woo-mv-snapshot-v1|{}", identity.vault_id).as_bytes(),
+    )
+    .map_err(|_| "快照解密失败".to_string())?;
+    let snapshot: Snapshot =
+        serde_json::from_slice(&plaintext).map_err(|error| format!("解析快照内容失败：{error}"))?;
+    if snapshot.protocol != PROTOCOL || snapshot.vault_id != identity.vault_id {
+        return Err("快照不属于当前同步空间".to_string());
+    }
+
+    let mut restored = 0usize;
+    for file in &snapshot.files {
+        let target = super::safe_path(root, &file.path)?;
+        if let Ok(existing) = std::fs::read_to_string(&target) {
+            if existing != file.content {
+                conflict_copy(root, &file.path, "snapshot")?;
+            }
+        }
+        std::fs::write(&target, &file.content)
+            .map_err(|error| format!("写入快照文件失败：{error}"))?;
+        db::with_db(|conn| super::index_without_op(conn, &file.path, &file.content))?;
+        restored += 1;
+    }
+    Ok(restored)
 }
