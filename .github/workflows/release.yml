@@ -660,12 +660,7 @@ jobs:
         shell: bash
         run: |
           TAG="${{ needs.meta.outputs.tag }}"
-          TITLE_FILE="docs/releases/${TAG}.title"
-          if [ -f "$TITLE_FILE" ]; then
-            TITLE=$(head -n1 "$TITLE_FILE")
-          else
-            TITLE="Woo v${{ needs.meta.outputs.version }}"
-          fi
+          TITLE="Woo ${TAG}"
           echo "title=$TITLE" >> "$GITHUB_OUTPUT"
 
           NOTES_FILE="docs/releases/${TAG}.md"
@@ -680,7 +675,7 @@ jobs:
           fi
 
           PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || echo "")
-          WINDOWS_NOTICE="> 🪟 Windows 版暂停维护，本版本不提供 Windows 安装包与自动更新；已安装的旧版本仍可继续使用。"
+          BASE_URL="${{ github.server_url }}/${{ github.repository }}/releases/download/${TAG}"
 
           if [ -n "$PREV" ]; then
             NOTES=$(git log "$PREV..$TAG" --no-merges --format="- %s" \
@@ -694,24 +689,57 @@ jobs:
               | sed 's/^docs:/* **📖 文档:** /' \
               | sed 's/^refactor(\(.*\)):/* **♻️ \1:** /' \
               | sed 's/^refactor:/* **♻️ 重构:** /' )
-            echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-            echo "## 无我笔记 v${{ needs.meta.outputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "$NOTES" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "$WINDOWS_NOTICE" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "---" >> "$GITHUB_OUTPUT"
-            echo "📦 [完整变更](${{ github.server_url }}/${{ github.repository }}/compare/${PREV}...${TAG})" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            {
+              echo "notes<<EOF"
+              echo "## 安装"
+              echo ""
+              echo "| 平台 | 发布文件 | 说明 |"
+              echo "| --- | --- | --- |"
+              echo "| macOS · Apple Silicon | [Woo_macos-arm64.dmg](${BASE_URL}/Woo_macos-arm64.dmg) | 下载 DMG，拖入“应用程序” |"
+              echo "| Android · arm64-v8a | [Woo_android-arm64-v8a.apk](${BASE_URL}/Woo_android-arm64-v8a.apk) | 下载 APK，允许安装未知应用 |"
+              echo ""
+              echo "### macOS 安装说明"
+              echo ""
+              echo "如果已拖入“应用程序”目录，执行："
+              echo ""
+              echo '```bash'
+              echo 'xattr -cr "/Applications/Woo.app"'
+              echo 'open "/Applications/Woo.app"'
+              echo '```'
+              echo ""
+              echo "也可以在 Finder 中右键应用图标，选择“打开”，或在“系统设置 → 隐私与安全性”中点击“仍要打开”。"
+              echo ""
+              echo "## 更新内容"
+              echo ""
+              echo "$NOTES"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
           else
-            echo "notes<<EOF" >> "$GITHUB_OUTPUT"
-            echo "## 无我笔记 v${{ needs.meta.outputs.version }}" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "🎉 首次发布" >> "$GITHUB_OUTPUT"
-            echo "" >> "$GITHUB_OUTPUT"
-            echo "$WINDOWS_NOTICE" >> "$GITHUB_OUTPUT"
-            echo "EOF" >> "$GITHUB_OUTPUT"
+            {
+              echo "notes<<EOF"
+              echo "## 安装"
+              echo ""
+              echo "| 平台 | 发布文件 | 说明 |"
+              echo "| --- | --- | --- |"
+              echo "| macOS · Apple Silicon | [Woo_macos-arm64.dmg](${BASE_URL}/Woo_macos-arm64.dmg) | 下载 DMG，拖入“应用程序” |"
+              echo "| Android · arm64-v8a | [Woo_android-arm64-v8a.apk](${BASE_URL}/Woo_android-arm64-v8a.apk) | 下载 APK，允许安装未知应用 |"
+              echo ""
+              echo "### macOS 安装说明"
+              echo ""
+              echo "如果已拖入“应用程序”目录，执行："
+              echo ""
+              echo '```bash'
+              echo 'xattr -cr "/Applications/Woo.app"'
+              echo 'open "/Applications/Woo.app"'
+              echo '```'
+              echo ""
+              echo "也可以在 Finder 中右键应用图标，选择“打开”，或在“系统设置 → 隐私与安全性”中点击“仍要打开”。"
+              echo ""
+              echo "## 更新内容"
+              echo ""
+              echo "- 首次发布。"
+              echo "EOF"
+            } >> "$GITHUB_OUTPUT"
           fi
           echo "✓ 发布说明生成完成"
 
