@@ -23,6 +23,7 @@ const status = ref('')
 const loadedHash = ref('')
 const loading = ref(false)
 const saving = ref(false)
+const syncing = ref(false)
 const preview = ref(false)
 const permissionGranted = ref(true)
 const permissionChecked = ref(false)
@@ -274,6 +275,29 @@ async function confirmCreate() {
   }
 }
 
+async function syncNow() {
+  if (!root.value || syncing.value) return
+  syncing.value = true
+  status.value = '同步中'
+  try {
+    const summary = await invoke<{
+      uploaded: number
+      pulled: number
+      applied: number
+      conflicts: number
+      skipped: number
+    }>('markdownVaultSyncNow', { root: root.value })
+    status.value = `同步完成 · 上传 ${summary.uploaded} · 拉取 ${summary.pulled} · 应用 ${summary.applied}`
+    if (summary.conflicts > 0) status.value += ` · 冲突 ${summary.conflicts}`
+    await loadNotes()
+  } catch (error: any) {
+    status.value = error?.message || '同步失败'
+    showToast(status.value)
+  } finally {
+    syncing.value = false
+  }
+}
+
 async function checkExternal() {
   if (!root.value || !activePath.value || saving.value) return
   const path = activePath.value
@@ -367,6 +391,7 @@ onBeforeUnmount(() => {
       <div v-if="root" class="md-mobile-toolbar">
         <van-button size="mini" plain :loading="loading" @click="loadNotes">刷新</van-button>
         <van-button size="mini" plain @click="openNewDialog">新建</van-button>
+        <van-button size="mini" plain :loading="syncing" @click="syncNow">同步</van-button>
         <span class="md-mobile-status">{{ status }}</span>
       </div>
 

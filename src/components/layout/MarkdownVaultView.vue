@@ -24,6 +24,9 @@
           {{ preview ? '编辑' : '预览' }}
         </button>
         <button type="button" :disabled="!dirty || saving" @click="saveNow">保存</button>
+        <button type="button" :disabled="syncing || !root" @click="syncNow">
+          {{ syncing ? '同步中' : '同步' }}
+        </button>
       </div>
 
       <div class="md-vault-tree-wrap">
@@ -121,6 +124,7 @@ const status = ref('')
 const externalChanged = ref(false)
 const loading = ref(false)
 const saving = ref(false)
+const syncing = ref(false)
 const preview = ref(false)
 const watching = ref(false)
 const editorHost = ref<HTMLElement | null>(null)
@@ -377,6 +381,28 @@ async function trashNote() {
     status.value = '已移入回收站'
   } catch (error: any) {
     status.value = error?.message || '删除失败'
+  }
+}
+
+async function syncNow() {
+  if (!root.value || syncing.value) return
+  syncing.value = true
+  status.value = '同步中…'
+  try {
+    const summary = await invoke<{
+      uploaded: number
+      pulled: number
+      applied: number
+      conflicts: number
+      skipped: number
+    }>('markdownVaultSyncNow', { root: root.value })
+    status.value = `同步完成 · 上传 ${summary.uploaded} · 拉取 ${summary.pulled} · 应用 ${summary.applied}`
+    if (summary.conflicts > 0) status.value += ` · 冲突 ${summary.conflicts}`
+    await refreshNotes()
+  } catch (error: any) {
+    status.value = error?.message || '同步失败'
+  } finally {
+    syncing.value = false
   }
 }
 
