@@ -3,6 +3,7 @@
 //! 本地 `.md` 是事实源，SQLite 只保存块与索引；本模块不改变现有 WebDAV 同步。
 
 pub mod blocks;
+pub mod sync;
 
 #[cfg(desktop)]
 pub mod migrate;
@@ -10,6 +11,10 @@ pub mod migrate;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+use once_cell::sync::Lazy;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -44,7 +49,16 @@ CREATE TABLE IF NOT EXISTS mv_op (
     created_at TEXT NOT NULL,
     uploaded   INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS mv_applied_op (
+    op_id      TEXT PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mv_sync_state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS idx_mv_file_block_hash ON mv_file_block(block_hash);
+CREATE INDEX IF NOT EXISTS idx_mv_op_uploaded ON mv_op(uploaded, created_at);
 ";
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -78,7 +92,15 @@ pub struct SavedNote {
     pub changes: usize,
 }
 
-fn ensure_schema(conn: &Connection) -> Result<(), String> {
+struct IndexedFile {
+    old_hash: Option<String>,
+    old_blocks: Vec<String>,
+    new_blocks: Vec<String>,
+    new_contents: Vec<(String, String)>,
+    block_count: usize,
+}
+
+pub(crate) fn ensure_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(SCHEMA_SQL)
         .map_err(|error| format!("初始化 Markdown 索引表失败：{error}"))
 }
@@ -99,7 +121,7 @@ fn is_markdown(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-fn collect_markdown_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+fn collect_markdown_files(_root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
     let entries =
         fs::read_dir(dir).map_err(|error| format!("读取目录失败 {}：{error}", dir.display()))?;
     for entry in entries {
@@ -113,7 +135,7 @@ fn collect_markdown_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) -> Re
             if name == "node_modules" || name == "attachments" {
                 continue;
             }
-            collect_markdown_files(root, &path, out)?;
+            collect_markdown_files(dir, &path, out)?;
         } else if path.is_file() && is_markdown(&path) {
             out.push(path);
         }
@@ -160,7 +182,7 @@ fn old_content_hash(conn: &Connection, rel: &str) -> Result<Option<String>, Stri
     .map_err(|error| format!("读取文件索引失败：{error}"))
 }
 
-fn read_block_hashes(conn: &Connection, rel: &str) -> Result<Vec<String>, String> {
+pub(crate) fn read_block_hashes(conn: &Connection, rel: &str) -> Result<Vec<String>, String> {
     let mut statement = conn
         .prepare("SELECT block_hash FROM mv_file_block WHERE path = ?1 ORDER BY position")
         .map_err(|error| format!("读取块索引失败：{error}"))?;
@@ -171,15 +193,23 @@ fn read_block_hashes(conn: &Connection, rel: &str) -> Result<Vec<String>, String
         .map_err(|error| format!("读取块索引失败：{error}"))
 }
 
-fn write_file_index(
-    conn: &Connection,
-    rel: &str,
-    content: &str,
-) -> Result<(Option<String>, usize), String> {
+fn write_file_index(conn: &Connection, rel: &str, content: &str) -> Result<IndexedFile, String> {
     let old_hash = old_content_hash(conn, rel)?;
+    let old_blocks = read_block_hashes(conn, rel)?;
     let hash = content_hash(content);
     let blocks = split_blocks(content);
+    let new_blocks = block_hashes(&blocks);
     let timestamp = now();
+
+    let old_set: HashSet<String> = old_blocks.iter().cloned().collect();
+    let mut seen = HashSet::new();
+    let mut new_contents = Vec::new();
+    for block in &blocks {
+        if old_set.contains(&block.hash) || !seen.insert(block.hash.clone()) {
+            continue;
+        }
+        new_contents.push((block.hash.clone(), block.text.clone()));
+    }
 
     conn.execute(
         "INSERT INTO mv_file(path, content_hash, size_bytes, block_count, deleted, updated_at)
@@ -218,7 +248,80 @@ fn write_file_index(
         .map_err(|error| format!("写入文件块索引失败：{error}"))?;
     }
 
-    Ok((old_hash, blocks.len()))
+    Ok(IndexedFile {
+        old_hash,
+        old_blocks,
+        new_blocks,
+        new_contents,
+        block_count: blocks.len(),
+    })
+}
+
+fn insert_op(
+    conn: &Connection,
+    kind: &str,
+    rel: &str,
+    payload: serde_json::Value,
+) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO mv_op(op_id, kind, path, payload, created_at, uploaded)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0)",
+        params![
+            format!("mv-{}", uuid::Uuid::new_v4()),
+            kind,
+            rel,
+            payload.to_string(),
+            now()
+        ],
+    )
+    .map_err(|error| format!("写入本地操作队列失败：{error}"))?;
+    Ok(())
+}
+
+fn record_op(conn: &Connection, rel: &str, indexed: &IndexedFile) -> Result<(), String> {
+    let kind = if indexed.old_blocks.is_empty() && indexed.new_blocks.is_empty() {
+        return Ok(());
+    } else if indexed.old_blocks.is_empty() {
+        "create_file"
+    } else if indexed.new_blocks.is_empty() {
+        "delete_file"
+    } else {
+        "replace_blocks"
+    };
+
+    let mut block_map = serde_json::Map::new();
+    for (hash, text) in &indexed.new_contents {
+        block_map.insert(hash.clone(), serde_json::Value::String(text.clone()));
+    }
+    insert_op(
+        conn,
+        kind,
+        rel,
+        serde_json::json!({
+            "path": rel,
+            "oldBlocks": indexed.old_blocks.clone(),
+            "newBlocks": indexed.new_blocks.clone(),
+            "blocks": block_map,
+        }),
+    )
+}
+
+fn record_delete_op(conn: &Connection, rel: &str) -> Result<(), String> {
+    let old_blocks = read_block_hashes(conn, rel)?;
+    if old_blocks.is_empty() {
+        return Ok(());
+    }
+    insert_op(
+        conn,
+        "delete_file",
+        rel,
+        serde_json::json!({
+            "path": rel,
+            "oldBlocks": old_blocks,
+            "newBlocks": [],
+            "blocks": {},
+        }),
+    )
 }
 
 fn note_summary(conn: &Connection, rel: &str) -> Result<NoteSummary, String> {
@@ -265,18 +368,12 @@ pub fn scan_vault(conn: &Connection, root: &Path) -> Result<ScanSummary, String>
             summary.skipped += 1;
             continue;
         }
-        let (_, _block_count) = write_file_index(conn, &rel, &content)?;
+        let indexed = write_file_index(conn, &rel, &content)?;
+        record_op(conn, &rel, &indexed)?;
         summary.changed += 1;
     }
 
-    summary.blocks = conn
-        .query_row("SELECT COUNT(*) FROM mv_file_block", [], |row| {
-            row.get::<_, i64>(0)
-        })
-        .map(|value| value as usize)
-        .unwrap_or(0);
-
-    let indexed: Vec<String> = {
+    let indexed_paths: Vec<String> = {
         let mut statement = conn
             .prepare("SELECT path FROM mv_file WHERE deleted = 0")
             .map_err(|error| format!("读取索引失败：{error}"))?;
@@ -286,8 +383,9 @@ pub fn scan_vault(conn: &Connection, root: &Path) -> Result<ScanSummary, String>
         rows.filter_map(Result::ok).collect()
     };
 
-    for rel in indexed {
+    for rel in indexed_paths {
         if !seen.contains(&rel) {
+            record_delete_op(conn, &rel)?;
             conn.execute(
                 "UPDATE mv_file SET deleted = 1, updated_at = ?1 WHERE path = ?2",
                 params![now(), rel],
@@ -296,6 +394,13 @@ pub fn scan_vault(conn: &Connection, root: &Path) -> Result<ScanSummary, String>
             summary.removed += 1;
         }
     }
+
+    summary.blocks = conn
+        .query_row("SELECT COUNT(*) FROM mv_file_block", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map(|value| value as usize)
+        .unwrap_or(0);
 
     Ok(summary)
 }
@@ -338,38 +443,164 @@ pub fn save_note(
     let path = safe_path(root, rel)?;
     fs::write(&path, content).map_err(|error| format!("保存文件失败：{error}"))?;
 
-    let old_hashes = read_block_hashes(conn, rel)?;
-    let (old_hash, block_count) = write_file_index(conn, rel, content)?;
+    let indexed = write_file_index(conn, rel, content)?;
+    record_op(conn, rel, &indexed)?;
     let new_hash = content_hash(content);
-    let new_hashes = block_hashes(&split_blocks(content));
-    let changes = diff_block_hashes(&old_hashes, &new_hashes).len();
-
-    let payload = serde_json::json!({
-        "path": rel,
-        "oldHash": old_hash.clone(),
-        "newHash": new_hash.clone(),
-        "blockCount": block_count,
-    })
-    .to_string();
-    conn.execute(
-        "INSERT INTO mv_op(op_id, kind, path, payload, created_at, uploaded)
-         VALUES (?1, 'replace_file', ?2, ?3, ?4, 0)",
-        params![format!("mv-{}", uuid::Uuid::new_v4()), rel, payload, now()],
-    )
-    .map_err(|error| format!("写入本地操作队列失败：{error}"))?;
+    let changes = diff_block_hashes(&indexed.old_blocks, &indexed.new_blocks).len();
 
     Ok(SavedNote {
         note: note_summary(conn, rel)?,
-        old_hash,
+        old_hash: indexed.old_hash,
         new_hash,
-        block_count,
+        block_count: indexed.block_count,
         changes,
     })
+}
+
+fn join_block_hashes(conn: &Connection, hashes: &[String]) -> Result<String, String> {
+    let mut output = String::new();
+    for hash in hashes {
+        let content: String = conn
+            .query_row(
+                "SELECT content FROM mv_block WHERE hash = ?1",
+                params![hash],
+                |row| row.get(0),
+            )
+            .map_err(|error| format!("缺少内容块 {hash}：{error}"))?;
+        output.push_str(&content);
+    }
+    Ok(output)
+}
+
+/// 应用远端块列表；本地块与 `old_blocks` 不一致时返回错误，由调用方建冲突副本。
+pub fn apply_remote_blocks(
+    conn: &Connection,
+    root: &Path,
+    rel: &str,
+    old_blocks: &[String],
+    new_blocks: &[String],
+    contents: &[(String, String)],
+) -> Result<(), String> {
+    ensure_schema(conn)?;
+    let local_blocks = read_block_hashes(conn, rel)?;
+    if local_blocks != old_blocks {
+        return Err("本地块已变化".to_string());
+    }
+
+    for (hash, content) in contents {
+        conn.execute(
+            "INSERT INTO mv_block(hash, content, plain_bytes)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(hash) DO NOTHING",
+            params![hash, content, content.len() as i64],
+        )
+        .map_err(|error| format!("写入远端内容块失败：{error}"))?;
+    }
+
+    let joined = join_block_hashes(conn, new_blocks)?;
+    let path = safe_path(root, rel)?;
+    fs::write(&path, &joined).map_err(|error| format!("重建 Markdown 文件失败：{error}"))?;
+
+    conn.execute("DELETE FROM mv_file_block WHERE path = ?1", params![rel])
+        .map_err(|error| format!("更新块索引失败：{error}"))?;
+    for (position, hash) in new_blocks.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO mv_file_block(path, position, block_hash) VALUES (?1, ?2, ?3)",
+            params![rel, position as i64, hash],
+        )
+        .map_err(|error| format!("更新块索引失败：{error}"))?;
+    }
+    conn.execute(
+        "INSERT INTO mv_file(path, content_hash, size_bytes, block_count, deleted, updated_at)
+         VALUES (?1, ?2, ?3, ?4, 0, ?5)
+         ON CONFLICT(path) DO UPDATE SET
+           content_hash = excluded.content_hash,
+           size_bytes = excluded.size_bytes,
+           block_count = excluded.block_count,
+           deleted = 0,
+           updated_at = excluded.updated_at",
+        params![
+            rel,
+            content_hash(&joined),
+            joined.len() as i64,
+            new_blocks.len() as i64,
+            now()
+        ],
+    )
+    .map_err(|error| format!("更新文件索引失败：{error}"))?;
+    Ok(())
+}
+
+pub fn apply_remote_delete(
+    conn: &Connection,
+    root: &Path,
+    rel: &str,
+    old_blocks: &[String],
+) -> Result<(), String> {
+    ensure_schema(conn)?;
+    let local_blocks = read_block_hashes(conn, rel)?;
+    if !old_blocks.is_empty() && local_blocks != old_blocks {
+        return Err("本地块已变化".to_string());
+    }
+    if let Ok(path) = safe_path(root, rel) {
+        let _ = fs::remove_file(path);
+    }
+    conn.execute("DELETE FROM mv_file_block WHERE path = ?1", params![rel])
+        .map_err(|error| format!("删除块索引失败：{error}"))?;
+    conn.execute(
+        "UPDATE mv_file SET deleted = 1, updated_at = ?1 WHERE path = ?2",
+        params![now(), rel],
+    )
+    .map_err(|error| format!("标记文件删除失败：{error}"))?;
+    Ok(())
+}
+
+static WATCH_RUNNING: AtomicBool = AtomicBool::new(false);
+static WATCH_ROOT: Lazy<Mutex<Option<PathBuf>>> = Lazy::new(|| Mutex::new(None));
+
+/// 后台轮询索引：文件系统监听在移动端不可靠，用 3 秒轮询兜底。
+pub fn watch_start(root: &Path) -> Result<(), String> {
+    if !root.is_dir() {
+        return Err("请选择一个存在的 Markdown 文件夹".to_string());
+    }
+    if WATCH_RUNNING.swap(true, Ordering::SeqCst) {
+        return Ok(());
+    }
+    *WATCH_ROOT.lock().unwrap() = Some(root.to_path_buf());
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        while WATCH_RUNNING.load(Ordering::SeqCst) {
+            if let Err(error) = crate::db::with_db(|conn| scan_vault(conn, &root)) {
+                log::warn!("[Markdown] 轮询索引失败：{error}");
+            }
+            std::thread::sleep(std::time::Duration::from_secs(3));
+        }
+    });
+    Ok(())
+}
+
+pub fn watch_stop() {
+    WATCH_RUNNING.store(false, Ordering::SeqCst);
+}
+
+pub fn watch_root() -> Option<PathBuf> {
+    WATCH_ROOT.lock().ok().and_then(|value| value.clone())
+}
+
+pub fn watch_running() -> bool {
+    WATCH_RUNNING.load(Ordering::SeqCst)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rusqlite::Connection;
+
+    fn temp_root() -> PathBuf {
+        let root = std::env::temp_dir().join(format!("woo-mv-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        root
+    }
 
     #[test]
     fn indexed_round_trip() {
@@ -382,5 +613,48 @@ mod tests {
         let root = std::env::temp_dir();
         assert!(safe_path(&root, "../etc/passwd").is_err());
         assert!(safe_path(&root, "/etc/passwd").is_err());
+    }
+
+    #[test]
+    fn records_block_payload_and_applies_remote() {
+        let conn = Connection::open_in_memory().unwrap();
+        ensure_schema(&conn).unwrap();
+        let root = temp_root();
+        let rel = "note.md";
+        fs::write(root.join(rel), "# 标题\n\n第一段。\n").unwrap();
+
+        let indexed = write_file_index(&conn, rel, "# 标题\n\n第一段。\n").unwrap();
+        record_op(&conn, rel, &indexed).unwrap();
+
+        let payload: String = conn
+            .query_row("SELECT payload FROM mv_op LIMIT 1", [], |row| row.get(0))
+            .unwrap();
+        let value: serde_json::Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(value["newBlocks"].as_array().unwrap().len(), 2);
+        assert!(!value["blocks"].as_object().unwrap().is_empty());
+
+        let old_blocks: Vec<String> = value["oldBlocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item.as_str().unwrap().to_string())
+            .collect();
+        let new_blocks: Vec<String> = value["newBlocks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item.as_str().unwrap().to_string())
+            .collect();
+        let mut contents = Vec::new();
+        for (hash, content) in value["blocks"].as_object().unwrap() {
+            contents.push((hash.clone(), content.as_str().unwrap().to_string()));
+        }
+
+        conn.execute("DELETE FROM mv_file_block", []).unwrap();
+        apply_remote_blocks(&conn, &root, rel, &old_blocks, &new_blocks, &contents).unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join(rel)).unwrap(),
+            "# 标题\n\n第一段。\n"
+        );
     }
 }

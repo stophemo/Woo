@@ -523,6 +523,10 @@ pub fn run() {
             commands::markdown_vault::markdown_vault_migrate_preview,
             #[cfg(desktop)]
             commands::markdown_vault::markdown_vault_migrate,
+            commands::markdown_vault::markdown_vault_watch_start,
+            commands::markdown_vault::markdown_vault_watch_stop,
+            commands::markdown_vault::markdown_vault_watch_status,
+            commands::markdown_vault::markdown_vault_sync_now,
             // Version
             commands::version::version_list,
             commands::version::version_get,

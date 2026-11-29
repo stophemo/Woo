@@ -3,7 +3,7 @@
     <h3>本地 Markdown</h3>
     <p class="md-vault-help">
       选择一个本地文件夹，Woo 会为其中的 <code>.md</code> / <code>.txt</code> 建立块索引。
-      0.9.0 先提供索引和旧笔记迁移，跨设备同步仍走上面的 WebDAV 空间。
+      支持本地文件监听和 WebDAV 增量同步；同步使用上面的同步空间账号和密钥。
     </p>
 
     <div class="md-vault-box">
@@ -16,8 +16,14 @@
         <button class="md-vault-btn primary" :disabled="busy || !root" @click="scan">
           {{ busy ? '处理中…' : '扫描索引' }}
         </button>
+        <button class="md-vault-btn" :disabled="busy || !root" @click="toggleWatch">
+          {{ watching ? '停止监听' : '开始监听' }}
+        </button>
+        <button class="md-vault-btn" :disabled="busy || !root" @click="syncNow">立即同步</button>
       </div>
+      <p v-if="watching" class="md-vault-help">正在监听本地文件变化，每 3 秒检查一次。</p>
       <p v-if="notice" class="md-vault-notice">{{ notice }}</p>
+      <p v-if="syncNotice" class="md-vault-notice">{{ syncNotice }}</p>
       <p v-if="error" class="md-vault-error">{{ error }}</p>
     </div>
 
@@ -62,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '../../services/api'
 
@@ -105,6 +111,8 @@ const notice = ref('')
 const error = ref('')
 const migrateNotice = ref('')
 const migrateError = ref('')
+const watching = ref(false)
+const syncNotice = ref('')
 
 async function pickRoot() {
   const picked = await open({ directory: true, multiple: false, title: '选择 Markdown 文件夹' })
@@ -114,6 +122,57 @@ async function pickRoot() {
     error.value = ''
   }
 }
+
+async function refreshWatch() {
+  try {
+    const status = await invoke<{ running: boolean }>('markdown-vault-watch-status')
+    watching.value = status.running
+  } catch {
+    watching.value = false
+  }
+}
+
+async function toggleWatch() {
+  if (!root.value || busy.value) return
+  busy.value = true
+  error.value = ''
+  try {
+    if (watching.value) {
+      await invoke('markdown-vault-watch-stop')
+      watching.value = false
+    } else {
+      await invoke('markdown-vault-watch-start', { root: root.value })
+      watching.value = true
+    }
+  } catch (err: any) {
+    error.value = err?.message || '切换监听失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+async function syncNow() {
+  if (!root.value || busy.value) return
+  busy.value = true
+  syncNotice.value = ''
+  error.value = ''
+  try {
+    const summary = await invoke<{
+      uploaded: number
+      pulled: number
+      applied: number
+      conflicts: number
+      skipped: number
+    }>('markdown-vault-sync-now', { root: root.value })
+    syncNotice.value = `同步完成：上传 ${summary.uploaded}，拉取 ${summary.pulled}，应用 ${summary.applied}，冲突 ${summary.conflicts}。`
+  } catch (err: any) {
+    error.value = err?.message || '同步失败'
+  } finally {
+    busy.value = false
+  }
+}
+
+onMounted(refreshWatch)
 
 async function scan() {
   if (!root.value || busy.value) return

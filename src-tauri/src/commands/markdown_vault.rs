@@ -82,3 +82,52 @@ pub async fn markdown_vault_migrate(
         Err(error) => CommandResult::error(&error),
     })
 }
+
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkdownWatchStatus {
+    pub running: bool,
+    pub root: Option<String>,
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultWatchStart")]
+pub async fn markdown_vault_watch_start(
+    root: String,
+) -> Result<CommandResult<MarkdownWatchStatus>, String> {
+    Ok(match markdown_vault::watch_start(Path::new(&root)) {
+        Ok(()) => CommandResult::success(MarkdownWatchStatus {
+            running: true,
+            root: Some(root),
+        }),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultWatchStop")]
+pub async fn markdown_vault_watch_stop() -> Result<CommandResult<MarkdownWatchStatus>, String> {
+    markdown_vault::watch_stop();
+    Ok(CommandResult::success(MarkdownWatchStatus {
+        running: false,
+        root: None,
+    }))
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultWatchStatus")]
+pub async fn markdown_vault_watch_status() -> Result<CommandResult<MarkdownWatchStatus>, String> {
+    Ok(CommandResult::success(MarkdownWatchStatus {
+        running: markdown_vault::watch_running(),
+        root: markdown_vault::watch_root().map(|path| path.to_string_lossy().to_string()),
+    }))
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultSyncNow")]
+pub async fn markdown_vault_sync_now(
+    root: String,
+) -> Result<CommandResult<markdown_vault::sync::SyncSummary>, String> {
+    Ok(
+        match markdown_vault::sync::sync_now(Path::new(&root)).await {
+            Ok(summary) => CommandResult::success(summary),
+            Err(error) => CommandResult::error(&error),
+        },
+    )
+}
