@@ -315,91 +315,39 @@ pub async fn get_config() -> Result<WebdavSpaceConfigView, String> {
         let _ = pairing::cleanup_expired(&client, &DbObservations).await;
 
         if identity.is_none() {
-            // 没有本机身份时自动判断：云端没空间就建，有空间就直接用密码加入。
-            match remote_spaces(&client).await {
-                Ok(spaces) if spaces.is_empty() => {
-                    let created = identity::create_identity(
-                        &crate::services::vault_sync::config::default_device_name(),
-                    )?;
-                    ensure_space_metadata(&client, &created, Some(account.app_password.as_str()))
-                        .await?;
-                    identity::save_identity(&created)?;
-                    if let Err(error) = prepare_binding(&created, true, None) {
-                        let _ = identity::delete_identity();
-                        return Err(error);
-                    }
-                    identity = Some(created);
-                    notice = Some("已建立同步空间并开始同步。".to_string());
-                }
-                Ok(spaces) if spaces.len() == 1 => {
-                    let space = &spaces[0];
-                    if let Some(slot) = space.key_slot.as_ref() {
-                        match keyslot::unwrap_key(slot, &space.vault_id, &account.app_password) {
-                            Ok(vault_key) => {
-                                let counts = db::with_db(local_counts)?;
-                                if counts.documents + counts.folders + counts.versions > 0 {
-                                    notice = Some(
-                                        "云端已有同步空间，但本机已有文稿。为避免互相覆盖，请先确认以哪边为准。"
-                                            .to_string(),
-                                    );
-                                } else {
-                                    // 与配对加入一致：先读远端 Lamport 水位，避免本机新操作被旧操作盖掉。
-                                    match sync::remote_lamport_floor(&client, &space.vault_id).await {
-                                        Ok(floor) => {
-                                            let joined =
-                                                identity::join_identity(&space.vault_id, &vault_key)?;
-                                            identity::save_identity(&joined)?;
-                                            if let Err(error) =
-                                                prepare_binding(&joined, false, Some(floor))
-                                            {
-                                                let _ = identity::delete_identity();
-                                                return Err(error);
-                                            }
-                                            identity = Some(joined);
-                                            notice = Some(
-                                                "已加入云端已有的同步空间并开始同步。".to_string(),
-                                            );
-                                        }
-                                        Err(error) => {
-                                            notice = Some(format!(
-                                                "云端已有同步空间，但暂时读不到同步进度，请稍后重试：{error}"
-                                            ));
-                                        }
-                                    }
-                                }
-                            }
-                            Err(error) => {
-                                notice = Some(format!(
-                                    "云端已有同步空间，但当前应用密码无法解锁（{error}）。请确认密码；如果这是旧空间，先在已加入的设备上打开一次「跨设备」设置。"
-                                ));
-                            }
+            // 新协议只允许二维码配对加入。Mac 首次配置时可以自动新建；
+            // 移动端和已有云端数据都不再自动用 keySlot 加入。
+            #[cfg(desktop)]
+            {
+                match remote_spaces(&client).await {
+                    Ok(spaces) if spaces.is_empty() => {
+                        let created = identity::create_identity(
+                            &crate::services::vault_sync::config::default_device_name(),
+                        )?;
+                        ensure_space_metadata(&client, &created, None).await?;
+                        identity::save_identity(&created)?;
+                        if let Err(error) = prepare_binding(&created, true, None) {
+                            let _ = identity::delete_identity();
+                            return Err(error);
                         }
-                    } else {
+                        identity = Some(created);
+                        notice = Some("已建立同步空间，点“添加设备”生成二维码。".to_string());
+                    }
+                    Ok(_) => {
                         notice = Some(
-                            "云端已有同步空间，但还没有密钥槽。请在一台已加入该空间的设备上打开一次「跨设备」设置，然后回到这里重试。"
+                            "云端已经有 Woo 数据。请在已加入的设备上点“添加设备”，然后用本机扫码加入。"
                                 .to_string(),
                         );
                     }
-                }
-                Ok(spaces) => {
-                    notice = Some(format!(
-                        "该 WebDAV 账号下有 {} 个同步空间；暂不能自动选择，请先在已有设备上确认。",
-                        spaces.len()
-                    ));
-                }
-                Err(error) => {
-                    notice = Some(format!("暂时无法检查云端同步空间：{}", error));
-                }
-            }
-        } else if let Some(current) = identity.as_ref() {
-            // 旧空间第一次打开设置页时补上密钥槽，之后新设备可直接用密码加入。
-            match read_space_metadata(&client, &current.vault_id).await {
-                Ok(Some(metadata)) if metadata.key_slot.is_none() => {
-                    if let Err(error) = ensure_key_slot(&client, current, &account.app_password).await {
-                        log::warn!("[WebDAV] 补写密钥槽失败：{error}");
+                    Err(error) => {
+                        notice = Some(format!("暂时无法检查云端数据：{error}"));
                     }
                 }
-                _ => {}
+            }
+
+            #[cfg(mobile)]
+            {
+                notice = Some("请让 Mac 点“添加设备”，然后在这里扫码加入。".to_string());
             }
         }
     }
@@ -465,12 +413,6 @@ pub async fn connect_account(
     )?;
     client.test_connection().await?;
     let view = account::save_account(&endpoint, &username, Some(password.clone()))?;
-    // 密码变更后立即重写密钥槽，让其他设备继续能用新密码加入。
-    if let Some(identity) = identity::load_identity().ok().flatten() {
-        if let Err(error) = ensure_key_slot(&client, &identity, &password).await {
-            log::warn!("[WebDAV] 更新密钥槽失败：{error}");
-        }
-    }
     Ok(view)
 }
 
@@ -658,7 +600,7 @@ pub async fn create_space(device_name: &str) -> Result<SpaceCreatedView, String>
         }
     }
     let identity = identity::create_identity(device_name)?;
-    ensure_space_metadata(&client, &identity, Some(account.app_password.as_str())).await?;
+    ensure_space_metadata(&client, &identity, None).await?;
     identity::save_identity(&identity)?;
     if let Err(error) = prepare_binding(&identity, true, None) {
         let _ = identity::delete_identity();

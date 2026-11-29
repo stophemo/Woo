@@ -3,7 +3,7 @@
     <h3>本地 Markdown</h3>
     <p class="md-vault-help">
       选择一个本地文件夹，Woo 会为其中的 <code>.md</code> / <code>.txt</code> 建立块索引。
-      选择后可从左侧「Markdown 文件库」直接打开编辑；同步使用上面的同步空间账号和密钥。
+      选择后可从左侧「Markdown 文件库」直接打开编辑；同步使用上面的 WebDAV 账号。
     </p>
 
     <div class="md-vault-box">
@@ -66,42 +66,6 @@
     </div>
 
     <div class="md-vault-box">
-      <h4>设备配对</h4>
-      <p class="md-vault-help">
-        在旧设备生成一次性二维码（60 秒有效），新设备扫码或粘贴配对串即可加入。
-        二维码包含同步密钥，等同于临时钥匙，请勿公开发送。
-      </p>
-      <div class="md-vault-actions">
-        <button class="md-vault-btn" :disabled="busy" @click="createPairing">生成配对二维码</button>
-        <button class="md-vault-btn" :disabled="busy" @click="showPairingInput = !showPairingInput">
-          粘贴配对串
-        </button>
-      </div>
-      <div v-if="pairingSvg" class="md-vault-qr" v-html="pairingSvg"></div>
-      <div v-if="pairingPayload" class="md-vault-preview">
-        <textarea v-model="pairingPayload" class="md-vault-textarea" rows="3" readonly></textarea>
-        <div class="md-vault-actions">
-          <button class="md-vault-btn" @click="copyPairing">复制配对串</button>
-        </div>
-      </div>
-      <div v-if="showPairingInput" class="md-vault-preview">
-        <textarea
-          v-model="pairingInput"
-          class="md-vault-textarea"
-          rows="3"
-          placeholder="粘贴 WOO-PAIR:2:..."
-          spellcheck="false"
-        ></textarea>
-        <div class="md-vault-actions">
-          <button class="md-vault-btn primary" :disabled="busy || !pairingInput.trim()" @click="importPairing">
-            导入并加入空间
-          </button>
-        </div>
-      </div>
-      <p v-if="pairingNotice" class="md-vault-notice">{{ pairingNotice }}</p>
-    </div>
-
-    <div class="md-vault-box">
       <h4>恢复码</h4>
       <p class="md-vault-help">
         恢复码只在本地生成和保存，不会以明文上传云端。设备全部丢失时，用它从云端恢复。
@@ -130,7 +94,7 @@
         ></textarea>
         <div class="md-vault-actions">
           <button class="md-vault-btn primary" :disabled="busy || !recoveryInput.trim()" @click="restoreRecovery">
-            恢复并加入空间
+            恢复并加入同步
           </button>
         </div>
       </div>
@@ -203,11 +167,6 @@ const recoveryInput = ref('')
 const showRecoveryInput = ref(false)
 const recoveryNotice = ref('')
 const snapshotNotice = ref('')
-const pairingSvg = ref('')
-const pairingPayload = ref('')
-const pairingInput = ref('')
-const showPairingInput = ref(false)
-const pairingNotice = ref('')
 
 async function pickRoot() {
   const picked = await open({ directory: true, multiple: false, title: '选择 Markdown 文件夹' })
@@ -221,7 +180,7 @@ async function pickRoot() {
 
 async function refreshWatch() {
   try {
-    const status = await invoke<{ running: boolean }>('markdown-vault-watch-status')
+    const status = await invoke<{ running: boolean }>('markdownVaultWatchStatus')
     watching.value = status.running
   } catch {
     watching.value = false
@@ -234,10 +193,10 @@ async function toggleWatch() {
   error.value = ''
   try {
     if (watching.value) {
-      await invoke('markdown-vault-watch-stop')
+      await invoke('markdownVaultWatchStop')
       watching.value = false
     } else {
-      await invoke('markdown-vault-watch-start', { root: root.value })
+      await invoke('markdownVaultWatchStart', { root: root.value })
       watching.value = true
     }
   } catch (err: any) {
@@ -259,7 +218,7 @@ async function syncNow() {
       applied: number
       conflicts: number
       skipped: number
-    }>('markdown-vault-sync-now', { root: root.value })
+    }>('markdownVaultSyncNow', { root: root.value })
     syncNotice.value = `同步完成：上传 ${summary.uploaded}，拉取 ${summary.pulled}，应用 ${summary.applied}，冲突 ${summary.conflicts}。`
   } catch (err: any) {
     error.value = err?.message || '同步失败'
@@ -270,55 +229,6 @@ async function syncNow() {
 
 onMounted(refreshWatch)
 
-async function createPairing() {
-  if (busy.value) return
-  busy.value = true
-  pairingNotice.value = ''
-  error.value = ''
-  try {
-    const result = await invoke<{ payload: string; svg: string; expiresAt: number }>(
-      'markdown-vault-pairing-create',
-    )
-    pairingPayload.value = result.payload
-    pairingSvg.value = result.svg
-    pairingNotice.value = '二维码 60 秒内有效，生成后请尽快扫码。'
-  } catch (err: any) {
-    error.value = err?.message || '生成配对二维码失败'
-  } finally {
-    busy.value = false
-  }
-}
-
-async function copyPairing() {
-  if (!pairingPayload.value) return
-  try {
-    await navigator.clipboard.writeText(pairingPayload.value)
-    pairingNotice.value = '配对串已复制。'
-  } catch {
-    pairingNotice.value = '复制失败，请手动选择。'
-  }
-}
-
-async function importPairing() {
-  if (busy.value || !pairingInput.value.trim()) return
-  busy.value = true
-  pairingNotice.value = ''
-  error.value = ''
-  try {
-    const result = await invoke<{ vaultId: string; deviceId: string }>(
-      'markdown-vault-pairing-import',
-      { payload: pairingInput.value.trim() },
-    )
-    pairingNotice.value = `已加入空间 ${result.vaultId}，设备 ${result.deviceId}。`
-    pairingInput.value = ''
-    showPairingInput.value = false
-  } catch (err: any) {
-    error.value = err?.message || '导入配对串失败'
-  } finally {
-    busy.value = false
-  }
-}
-
 async function generateRecovery() {
   if (busy.value) return
   busy.value = true
@@ -326,7 +236,7 @@ async function generateRecovery() {
   error.value = ''
   try {
     const result = await invoke<{ code: string; localPath: string; uploaded: boolean }>(
-      'markdown-vault-recovery-generate',
+      'markdownVaultRecoveryGenerate',
     )
     recoveryCode.value = result.code
     recoveryNotice.value = result.uploaded
@@ -356,7 +266,7 @@ async function restoreRecovery() {
   error.value = ''
   try {
     const result = await invoke<{ vaultId: string; deviceId: string }>(
-      'markdown-vault-recovery-restore',
+      'markdownVaultRecoveryRestore',
       { code: recoveryInput.value.trim() },
     )
     recoveryNotice.value = `已恢复到空间 ${result.vaultId}，设备 ${result.deviceId}。`
@@ -375,7 +285,7 @@ async function createSnapshot() {
   snapshotNotice.value = ''
   error.value = ''
   try {
-    const count = await invoke<number>('markdown-vault-snapshot-create', { root: root.value })
+    const count = await invoke<number>('markdownVaultSnapshotCreate', { root: root.value })
     snapshotNotice.value = `快照已创建，共 ${count} 个文件。`
   } catch (err: any) {
     error.value = err?.message || '创建快照失败'
@@ -391,7 +301,7 @@ async function restoreSnapshot() {
   snapshotNotice.value = ''
   error.value = ''
   try {
-    const count = await invoke<number>('markdown-vault-snapshot-restore', { root: root.value })
+    const count = await invoke<number>('markdownVaultSnapshotRestore', { root: root.value })
     snapshotNotice.value = `快照恢复完成，共写入 ${count} 个文件。`
   } catch (err: any) {
     error.value = err?.message || '恢复快照失败'
@@ -406,7 +316,7 @@ async function scan() {
   notice.value = ''
   error.value = ''
   try {
-    const summary = await invoke<ScanSummary>('markdown-vault-scan', { root: root.value })
+    const summary = await invoke<ScanSummary>('markdownVaultScan', { root: root.value })
     notice.value = `索引完成：${summary.files} 个文件，${summary.blocks} 个块，更新 ${summary.changed}，移除 ${summary.removed}。`
   } catch (err: any) {
     error.value = err?.message || '索引失败'
@@ -431,7 +341,7 @@ async function previewMigration() {
   migrateNotice.value = ''
   migrateError.value = ''
   try {
-    preview.value = await invoke<MigratePreview>('markdown-vault-migrate-preview', {
+    preview.value = await invoke<MigratePreview>('markdownVaultMigratePreview', {
       target: migrateTarget.value,
     })
   } catch (err: any) {
@@ -448,7 +358,7 @@ async function runMigration() {
   migrateNotice.value = ''
   migrateError.value = ''
   try {
-    const report = await invoke<MigrateReport>('markdown-vault-migrate', {
+    const report = await invoke<MigrateReport>('markdownVaultMigrate', {
       target: migrateTarget.value,
     })
     migrateNotice.value = `迁移完成：写入 ${report.written}，跳过 ${report.skipped}，失败 ${report.failed}。`

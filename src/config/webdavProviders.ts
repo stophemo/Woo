@@ -15,8 +15,8 @@ export const WEBDAV_PROVIDERS: WebdavProviderPreset[] = [
   {
     id: 'jianguoyun',
     label: '坚果云',
-    endpoint: 'https://dav.jianguoyun.com/dav/',
-    endpointPlaceholder: 'https://dav.jianguoyun.com/dav/',
+    endpoint: 'https://dav.jianguoyun.com/dav',
+    endpointPlaceholder: 'https://dav.jianguoyun.com/dav',
     passwordHint:
       '请在坚果云「账户信息 → 安全选项」中生成「第三方应用密码」，不要使用登录密码。',
   },

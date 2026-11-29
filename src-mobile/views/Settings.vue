@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
 import { getVersion } from '@tauri-apps/api/app'
 import { useSyncStore } from '../../src/stores/sync'
+import { invoke } from '../../src/services/api'
 import { useLockStore } from '../../src/stores/lock'
 import { useThemeStore } from '../../src/stores/theme'
 import { editorFontId, editorFontOptions } from '../../src/config/editorFonts'
@@ -91,12 +92,20 @@ function resetAllShortcuts() {
 }
 
 async function onSyncNow() {
-  if (syncStore.backend === 'off') {
-    showToast('请先加入 WebDAV 同步空间')
+  const root = localStorage.getItem('woo.markdownVault.root') || ''
+  if (!root) {
+    showToast('先打开「Markdown 文件库」选择文件夹')
     return
   }
-  const ok = await syncStore.triggerSync()
-  showToast(ok ? '同步完成' : (syncStore.errorMsg || '同步失败'))
+  try {
+    const result = await invoke<{ uploaded: number; pulled: number; applied: number; conflicts: number }>(
+      'markdownVaultSyncNow',
+      { root },
+    )
+    showToast(`同步完成：上传 ${result.uploaded}，拉取 ${result.pulled}，冲突 ${result.conflicts}`)
+  } catch (error: any) {
+    showToast(error?.message || '同步失败')
+  }
 }
 
 function onCheckUpdate() {
@@ -161,12 +170,12 @@ async function beforePwdClose(action: string) {
       </div>
     </header>
 
-    <!-- 同步空间 -->
+    <!-- WebDAV 同步 -->
     <van-cell-group inset title="跨设备">
       <van-cell
         icon="exchange"
-        title="WebDAV 同步空间"
-        label="填写 WebDAV 账号即可同步 · 非实时"
+        title="WebDAV 同步"
+        label="Mac 生成二维码，安卓扫码加入"
         :value="syncStore.backend === 'webdav' ? '生效中' : '未启用'"
         is-link
         @click="router.push('/sync-space')"
@@ -183,7 +192,7 @@ async function beforePwdClose(action: string) {
         icon="replay"
         title="立即同步"
         is-link
-        :label="syncStore.backend === 'off' ? '加入同步空间后可用' : ''"
+        :label="syncStore.backend === 'off' ? '配置 WebDAV 后可用' : ''"
         @click="onSyncNow"
       >
         <template #value>
