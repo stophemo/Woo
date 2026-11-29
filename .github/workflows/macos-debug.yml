@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP=$(find src-tauri/target/aarch64-apple-darwin/debug/bundle/macos -maxdepth 1 -name '*.app' | head -1)
+          APP=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' | head -1)
           test -n "$APP"
           echo "APP=$APP"
           ditto -c -k --sequesterRsrc --keepParent "$APP" Woo-test-macos-arm64.zip
