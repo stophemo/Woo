@@ -17,13 +17,21 @@
     <!-- 主内容区域 -->
     <div class="main-content">
       <!-- 左侧菜单列 -->
-      <LeftSidebar :is-open="leftSidebarOpen" :is-mobile="isMobile" @close="leftSidebarOpen = false" />
+      <LeftSidebar
+        :is-open="leftSidebarOpen"
+        :is-mobile="isMobile"
+        :vault-mode="vaultMode"
+        @close="leftSidebarOpen = false"
+        @open-vault="openVault"
+      />
       
       <!-- 中间缩略图列 -->
-      <ThumbnailColumn v-if="!isMobile" :is-open="thumbnailSidebarOpen" :active-heading="editorActiveHeading" />
+      <ThumbnailColumn v-if="!isMobile && !vaultMode" :is-open="thumbnailSidebarOpen" :active-heading="editorActiveHeading" />
       
       <!-- 中央编辑区域 -->
+      <MarkdownVaultView v-if="vaultMode" @close="vaultMode = false" />
       <EditArea
+        v-else
         ref="editAreaRef"
         :is-status-bar-open="statusBarOpen"
         :app-version="appVersion"
@@ -63,6 +71,7 @@ import TopMenu from './components/layout/TopMenu.vue'
 import LeftSidebar from './components/layout/LeftSidebar.vue'
 import ThumbnailColumn from './components/layout/ThumbnailColumn.vue'
 import EditArea from './components/layout/EditArea.vue'
+import MarkdownVaultView from './components/layout/MarkdownVaultView.vue'
 import SettingsDialog from './components/layout/SettingsDialog.vue'
 import UpdateNotification from './components/ui/UpdateNotification.vue'
 import MobileDocumentDrawer from './components/layout/MobileDocumentDrawer.vue'
@@ -132,6 +141,7 @@ function handleMenuAction(action: string) {
       openSettings('about')
       break
     case 'new-document':
+      vaultMode.value = false
       workspaceStore.createNewDocument()
       break
     case 'new-folder':
@@ -178,6 +188,7 @@ function updateIsMobile() {
 const leftSidebarOpen = ref(false)
 const thumbnailSidebarOpen = ref(false)
 const mobileDocDrawerOpen = ref(false)
+const vaultMode = ref(false)
 const showSettings = ref(false)
 const settingsSection = ref<SettingsSection>('all')
 const topMenuOpen = ref(true)
@@ -188,6 +199,11 @@ let topMenuOpenBeforeFullscreen = true
 function openSettings(section: SettingsSection = 'all') {
   settingsSection.value = section
   showSettings.value = true
+}
+
+function openVault() {
+  vaultMode.value = true
+  leftSidebarOpen.value = false
 }
 
 async function handleManualUpdateCheck() {

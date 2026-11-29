@@ -21,6 +21,9 @@
     "test:pairing-ui": "node --test scripts/check-pairing-contrast.mjs"
   },
   "dependencies": {
+    "@codemirror/lang-markdown": "^6.5.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.0.0",
     "@tauri-apps/plugin-opener": "^2.5.4",
@@ -37,6 +40,7 @@
     "@tiptap/starter-kit": "^3.22.4",
     "@tiptap/vue-3": "^3.22.4",
     "@vant/use": "^1.6.0",
+    "codemirror": "^6.0.2",
     "d3": "^7.9.0",
     "html2canvas": "^1.4.1",
     "marked": "^15.0.12",

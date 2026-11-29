@@ -519,6 +519,9 @@ pub fn run() {
             commands::markdown_vault::markdown_vault_list,
             commands::markdown_vault::markdown_vault_read,
             commands::markdown_vault::markdown_vault_save,
+            commands::markdown_vault::markdown_vault_create,
+            commands::markdown_vault::markdown_vault_rename,
+            commands::markdown_vault::markdown_vault_trash,
             #[cfg(desktop)]
             commands::markdown_vault::markdown_vault_migrate_preview,
             #[cfg(desktop)]

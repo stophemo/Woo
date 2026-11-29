@@ -3,7 +3,7 @@
     <h3>本地 Markdown</h3>
     <p class="md-vault-help">
       选择一个本地文件夹，Woo 会为其中的 <code>.md</code> / <code>.txt</code> 建立块索引。
-      支持本地文件监听和 WebDAV 增量同步；同步使用上面的同步空间账号和密钥。
+      选择后可从左侧「Markdown 文件库」直接打开编辑；同步使用上面的同步空间账号和密钥。
     </p>
 
     <div class="md-vault-box">
@@ -187,7 +187,8 @@ interface MigrateReport {
   errors: string[]
 }
 
-const root = ref('')
+const ROOT_KEY = 'woo.markdownVault.root'
+const root = ref(localStorage.getItem(ROOT_KEY) || '')
 const migrateTarget = ref('')
 const preview = ref<MigratePreview | null>(null)
 const busy = ref(false)
@@ -212,6 +213,7 @@ async function pickRoot() {
   const picked = await open({ directory: true, multiple: false, title: '选择 Markdown 文件夹' })
   if (typeof picked === 'string') {
     root.value = picked
+    localStorage.setItem(ROOT_KEY, picked)
     notice.value = ''
     error.value = ''
   }

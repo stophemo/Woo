@@ -27,6 +27,10 @@
                 <IconFile />
                 <span>全部</span>
             </div>
+            <div class="sidebar-item" :class="{ selected: vaultMode }" @click="$emit('open-vault')">
+                <IconFile />
+                <span>Markdown 文件库</span>
+            </div>
             <div class="sidebar-item" :class="{ selected: store.selectedFolderId === DRAFT_FOLDER_ID }" @click="handleOpenDraftBox">
                 <IconDraft />
                 <span>草稿箱</span>
@@ -97,12 +101,14 @@ import type { FolderNode, ContextMenuPosition, ContextMenuItem } from '../../typ
 interface Props {
     isOpen: boolean
     isMobile?: boolean
+    vaultMode?: boolean
 }
 
 const props = defineProps<Props>()
 
 const emit = defineEmits<{
   close: []
+  openVault: []
 }>()
 
 const store = useWorkspaceStore()

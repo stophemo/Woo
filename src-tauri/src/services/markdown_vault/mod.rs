@@ -178,6 +178,22 @@ pub fn safe_path(root: &Path, rel: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+fn write_atomic(path: &Path, content: &str) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "文件路径没有父目录".to_string())?;
+    let temp = parent.join(format!(".woo-{}.tmp", uuid::Uuid::new_v4()));
+    fs::write(&temp, content).map_err(|error| format!("写入临时文件失败：{error}"))?;
+    #[cfg(windows)]
+    if path.exists() {
+        fs::remove_file(path).map_err(|error| format!("替换旧文件失败：{error}"))?;
+    }
+    fs::rename(&temp, path).map_err(|error| {
+        let _ = fs::remove_file(&temp);
+        format!("替换文件失败：{error}")
+    })
+}
+
 fn old_content_hash(conn: &Connection, rel: &str) -> Result<Option<String>, String> {
     conn.query_row(
         "SELECT content_hash FROM mv_file WHERE path = ?1",
@@ -353,6 +369,42 @@ pub fn scan_vault(conn: &Connection, root: &Path) -> Result<ScanSummary, String>
     if !root.is_dir() {
         return Err("请选择一个存在的 Markdown 文件夹".to_string());
     }
+
+    // 索引表使用相对路径作为主键；切换根目录时必须清空旧索引，避免不同
+    // vault 中同名文件互相覆盖，也避免把旧 vault 的操作推到新空间。
+    let root_key = root
+        .canonicalize()
+        .map_err(|error| format!("解析 vault 目录失败：{error}"))?
+        .to_string_lossy()
+        .to_string();
+    let previous_root: Option<String> = conn
+        .query_row(
+            "SELECT value FROM mv_sync_state WHERE key = 'vault_root'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|error| format!("读取 vault 根目录失败：{error}"))?;
+    if previous_root.as_deref() != Some(root_key.as_str()) {
+        conn.execute("DELETE FROM mv_file_block", [])
+            .map_err(|error| format!("清理旧文件块索引失败：{error}"))?;
+        conn.execute("DELETE FROM mv_file", [])
+            .map_err(|error| format!("清理旧文件索引失败：{error}"))?;
+        conn.execute("DELETE FROM mv_block", [])
+            .map_err(|error| format!("清理旧内容块失败：{error}"))?;
+        conn.execute("DELETE FROM mv_op", [])
+            .map_err(|error| format!("清理旧操作队列失败：{error}"))?;
+        conn.execute("DELETE FROM mv_applied_op", [])
+            .map_err(|error| format!("清理旧应用记录失败：{error}"))?;
+        conn.execute("DELETE FROM mv_sync_state", [])
+            .map_err(|error| format!("清理旧同步状态失败：{error}"))?;
+        conn.execute(
+            "INSERT INTO mv_sync_state(key, value) VALUES ('vault_root', ?1)",
+            params![root_key],
+        )
+        .map_err(|error| format!("记录 vault 根目录失败：{error}"))?;
+    }
+
     let mut files = Vec::new();
     collect_markdown_files(root, root, &mut files)?;
 
@@ -447,7 +499,7 @@ pub fn save_note(
 ) -> Result<SavedNote, String> {
     ensure_schema(conn)?;
     let path = safe_path(root, rel)?;
-    fs::write(&path, content).map_err(|error| format!("保存文件失败：{error}"))?;
+    write_atomic(&path, content)?;
 
     let indexed = write_file_index(conn, rel, content)?;
     record_op(conn, rel, &indexed)?;
@@ -461,6 +513,90 @@ pub fn save_note(
         block_count: indexed.block_count,
         changes,
     })
+}
+
+pub fn create_note(
+    conn: &Connection,
+    root: &Path,
+    rel: &str,
+    content: &str,
+) -> Result<SavedNote, String> {
+    ensure_schema(conn)?;
+    let path = safe_path(root, rel)?;
+    if path.exists() {
+        return Err("同名文件已存在".to_string());
+    }
+    save_note(conn, root, rel, content)
+}
+
+pub fn rename_note(
+    conn: &Connection,
+    root: &Path,
+    from: &str,
+    to: &str,
+) -> Result<NoteSummary, String> {
+    ensure_schema(conn)?;
+    if from == to {
+        return note_summary(conn, from);
+    }
+    let source = safe_path(root, from)?;
+    let target = safe_path(root, to)?;
+    if !source.is_file() {
+        return Err("要重命名的文件不存在".to_string());
+    }
+    if target.exists() {
+        return Err("目标文件已存在".to_string());
+    }
+
+    let content = fs::read_to_string(&source).map_err(|error| format!("读取文件失败：{error}"))?;
+    record_delete_op(conn, from)?;
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent).map_err(|error| format!("创建目录失败：{error}"))?;
+    }
+    fs::rename(&source, &target).map_err(|error| format!("重命名文件失败：{error}"))?;
+
+    conn.execute(
+        "UPDATE mv_file SET deleted = 1, updated_at = ?1 WHERE path = ?2",
+        params![now(), from],
+    )
+    .map_err(|error| format!("更新旧文件索引失败：{error}"))?;
+    conn.execute("DELETE FROM mv_file_block WHERE path = ?1", params![from])
+        .map_err(|error| format!("清理旧文件块索引失败：{error}"))?;
+
+    let indexed = write_file_index(conn, to, &content)?;
+    record_op(conn, to, &indexed)?;
+    note_summary(conn, to)
+}
+
+pub fn trash_note(conn: &Connection, root: &Path, rel: &str) -> Result<(), String> {
+    ensure_schema(conn)?;
+    let source = safe_path(root, rel)?;
+    if !source.is_file() {
+        return Err("要删除的文件不存在".to_string());
+    }
+
+    record_delete_op(conn, rel)?;
+    let root_key = root
+        .canonicalize()
+        .map_err(|error| format!("解析 vault 目录失败：{error}"))?;
+    let trash_dir = root_key.join(".woo").join("trash");
+    fs::create_dir_all(&trash_dir).map_err(|error| format!("创建回收站失败：{error}"))?;
+    let stamp = chrono::Utc::now().format("%Y%m%dT%H%M%S");
+    let file_name = Path::new(rel)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("note.md");
+    let target = trash_dir.join(format!("{stamp}-{}-{file_name}", uuid::Uuid::new_v4()));
+    fs::rename(&source, &target).map_err(|error| format!("移入回收站失败：{error}"))?;
+
+    conn.execute(
+        "UPDATE mv_file SET deleted = 1, updated_at = ?1 WHERE path = ?2",
+        params![now(), rel],
+    )
+    .map_err(|error| format!("标记文件删除失败：{error}"))?;
+    conn.execute("DELETE FROM mv_file_block WHERE path = ?1", params![rel])
+        .map_err(|error| format!("清理文件块索引失败：{error}"))?;
+    Ok(())
 }
 
 fn join_block_hashes(conn: &Connection, hashes: &[String]) -> Result<String, String> {
@@ -505,7 +641,7 @@ pub fn apply_remote_blocks(
 
     let joined = join_block_hashes(conn, new_blocks)?;
     let path = safe_path(root, rel)?;
-    fs::write(&path, &joined).map_err(|error| format!("重建 Markdown 文件失败：{error}"))?;
+    write_atomic(&path, &joined)?;
 
     conn.execute("DELETE FROM mv_file_block WHERE path = ?1", params![rel])
         .map_err(|error| format!("更新块索引失败：{error}"))?;

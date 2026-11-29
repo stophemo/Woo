@@ -40,6 +40,16 @@ struct MvPackage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct DeviceState {
+    protocol: u32,
+    vault_id: String,
+    device_id: String,
+    latest_seq: i64,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SnapshotFile {
     path: String,
     content: String,
@@ -74,6 +84,18 @@ fn device_root(vault_id: &str, device_id: &str) -> String {
 
 fn aad(vault_id: &str, device_id: &str, seq: i64) -> String {
     format!("woo-mv-op-v1|{vault_id}|{device_id}|{seq}")
+}
+
+fn state_path(vault_id: &str, device_id: &str) -> String {
+    format!("{}/state.json.enc", device_root(vault_id, device_id))
+}
+
+fn state_aad(vault_id: &str, device_id: &str) -> String {
+    format!("woo-mv-state-v1|{vault_id}|{device_id}")
+}
+
+fn pull_key(device_id: &str) -> String {
+    format!("pull_seq:{device_id}")
 }
 
 fn state_get(conn: &Connection, key: &str) -> Result<Option<String>, String> {
@@ -170,7 +192,83 @@ async fn upload(
     store
         .put(&format!("{root}/{seq:08}.json.enc"), &bytes, false)
         .await
+        .map_err(|error| error.to_string())?;
+
+    // state 文件是拉取端的水位门闩：其他设备只需读它，再按 seq 拉新增包，
+    // 不需要每轮列举整个设备目录。
+    let state = DeviceState {
+        protocol: PROTOCOL,
+        vault_id: vault_id.to_string(),
+        device_id: device_id.to_string(),
+        latest_seq: seq,
+        updated_at: chrono::Utc::now().to_rfc3339(),
+    };
+    let state_plaintext =
+        serde_json::to_vec(&state).map_err(|error| format!("序列化同步状态失败：{error}"))?;
+    let state_envelope = aes256_gcm_seal(
+        &state_plaintext,
+        vault_key,
+        None,
+        state_aad(vault_id, device_id).as_bytes(),
+    )?;
+    let state_bytes = serde_json::to_vec(&state_envelope)
+        .map_err(|error| format!("序列化加密同步状态失败：{error}"))?;
+    store
+        .put(&state_path(vault_id, device_id), &state_bytes, false)
+        .await
         .map_err(|error| error.to_string())
+}
+
+async fn read_device_state(
+    store: &dyn RemoteStore,
+    vault_id: &str,
+    device_id: &str,
+    vault_key: &[u8; 32],
+) -> Option<DeviceState> {
+    let bytes = store
+        .get(&state_path(vault_id, device_id))
+        .await
+        .ok()
+        .flatten()?;
+    let envelope: EncryptedEnvelope = serde_json::from_slice(&bytes).ok()?;
+    let plaintext = aes256_gcm_open(
+        &envelope,
+        vault_key,
+        state_aad(vault_id, device_id).as_bytes(),
+    )
+    .ok()?;
+    let state: DeviceState = serde_json::from_slice(&plaintext).ok()?;
+    if state.protocol != PROTOCOL
+        || state.vault_id != vault_id
+        || state.device_id != device_id
+        || state.latest_seq <= 0
+    {
+        return None;
+    }
+    Some(state)
+}
+
+async fn read_package(
+    store: &dyn RemoteStore,
+    vault_id: &str,
+    device_id: &str,
+    seq: i64,
+    vault_key: &[u8; 32],
+) -> Option<MvPackage> {
+    let path = format!("{}/{seq:08}.json.enc", device_root(vault_id, device_id));
+    let bytes = store.get(&path).await.ok().flatten()?;
+    let envelope: EncryptedEnvelope = serde_json::from_slice(&bytes).ok()?;
+    let plaintext = aes256_gcm_open(
+        &envelope,
+        vault_key,
+        aad(vault_id, device_id, seq).as_bytes(),
+    )
+    .ok()?;
+    let package: MvPackage = serde_json::from_slice(&plaintext).ok()?;
+    if package.protocol != PROTOCOL || package.vault_id != vault_id {
+        return None;
+    }
+    Some(package)
 }
 
 async fn pull(
@@ -182,11 +280,37 @@ async fn pull(
     let root = ops_root(vault_id);
     let devices = store.list(&root).await.map_err(|error| error.to_string())?;
     let mut packages = Vec::new();
+
     for device in devices {
         if !device.is_dir || device.name == device_id || device.name.starts_with('.') {
             continue;
         }
         let device_path = format!("{root}/{}", device.name);
+        let watermark = db::with_db(|conn| state_get(conn, &pull_key(&device.name)))?
+            .and_then(|value| value.parse::<i64>().ok())
+            .unwrap_or(0);
+
+        // 新布局：读设备 state，按水位只拉新增包。
+        if let Some(state) = read_device_state(store, vault_id, &device.name, vault_key).await {
+            if state.latest_seq <= watermark {
+                continue;
+            }
+            let mut complete = true;
+            for seq in (watermark + 1)..=state.latest_seq {
+                match read_package(store, vault_id, &device.name, seq, vault_key).await {
+                    Some(package) => packages.push(package),
+                    None => {
+                        complete = false;
+                        break;
+                    }
+                }
+            }
+            if complete {
+                continue;
+            }
+        }
+
+        // 兼容旧空间/state 缺失/包缺失：回退到列目录。
         let files = store
             .list(&device_path)
             .await
@@ -195,41 +319,23 @@ async fn pull(
             if file.is_dir || !file.name.ends_with(".json.enc") {
                 continue;
             }
-            let Some(bytes) = store
-                .get(&format!("{device_path}/{}", file.name))
-                .await
-                .map_err(|error| error.to_string())?
-            else {
+            let Some(seq) = file.name.trim_end_matches(".json.enc").parse::<i64>().ok() else {
                 continue;
             };
-            let envelope: EncryptedEnvelope = match serde_json::from_slice(&bytes) {
-                Ok(value) => value,
-                Err(_) => continue,
-            };
-            let seq = file
-                .name
-                .trim_end_matches(".json.enc")
-                .parse::<i64>()
-                .unwrap_or(0);
-            let plaintext = match aes256_gcm_open(
-                &envelope,
-                vault_key,
-                aad(vault_id, &device.name, seq).as_bytes(),
-            ) {
-                Ok(value) => value,
-                Err(_) => continue,
-            };
-            let package: MvPackage = match serde_json::from_slice(&plaintext) {
-                Ok(value) => value,
-                Err(_) => continue,
-            };
-            if package.protocol != PROTOCOL || package.vault_id != vault_id {
+            if seq <= watermark {
                 continue;
             }
-            packages.push(package);
+            if let Some(package) = read_package(store, vault_id, &device.name, seq, vault_key).await
+            {
+                packages.push(package);
+            }
         }
     }
-    packages.sort_by_key(|package| package.seq);
+    packages.sort_by(|left, right| {
+        left.device_id
+            .cmp(&right.device_id)
+            .then(left.seq.cmp(&right.seq))
+    });
     Ok(packages)
 }
 
@@ -359,17 +465,31 @@ pub async fn sync_now(root: &Path) -> Result<SyncSummary, String> {
         db::with_db(|conn| {
             for package in &packages {
                 apply_package(conn, root, package, &mut summary)?;
+                // 应用成功后才推进水位；中途失败时下次从头重试，
+                // mv_applied_op 会跳过已经应用过的操作。
+                let key = pull_key(&package.device_id);
+                let previous = state_get(conn, &key)?
+                    .and_then(|value| value.parse::<i64>().ok())
+                    .unwrap_or(0);
+                // 只推进连续水位。若中间包缺失，不能把水位跳到更大的 seq，
+                // 否则缺口补回来时会被永久跳过。
+                if package.seq == previous + 1 {
+                    state_set(conn, &key, &package.seq.to_string())?;
+                }
             }
             Ok::<(), String>(())
         })?;
     }
 
-    let (ops, seq) = db::with_db(|conn| -> Result<(Vec<MvOp>, i64), String> {
-        let ops = pending_ops(conn)?;
-        let seq = next_seq(conn)?;
-        Ok((ops, seq))
-    })?;
-    if !ops.is_empty() {
+    loop {
+        let (ops, seq) = db::with_db(|conn| -> Result<(Vec<MvOp>, i64), String> {
+            let ops = pending_ops(conn)?;
+            let seq = next_seq(conn)?;
+            Ok((ops, seq))
+        })?;
+        if ops.is_empty() {
+            break;
+        }
         upload(
             &client,
             &identity.vault_id,
@@ -379,11 +499,15 @@ pub async fn sync_now(root: &Path) -> Result<SyncSummary, String> {
             seq,
         )
         .await?;
+        let uploaded = ops.len();
         db::with_db(|conn| -> Result<(), String> {
             mark_uploaded(conn, &ops)?;
             state_set(conn, "op_seq", &seq.to_string())
         })?;
-        summary.uploaded = ops.len();
+        summary.uploaded += uploaded;
+        if uploaded < MAX_PUSH_BATCH {
+            break;
+        }
     }
 
     Ok(summary)

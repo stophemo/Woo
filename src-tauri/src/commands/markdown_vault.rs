@@ -56,6 +56,53 @@ pub async fn markdown_vault_save(
     })
 }
 
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultCreate")]
+pub async fn markdown_vault_create(
+    root: String,
+    note_path: String,
+    content: Option<String>,
+) -> Result<CommandResult<markdown_vault::SavedNote>, String> {
+    let result = db::with_db(|conn| {
+        markdown_vault::create_note(
+            conn,
+            Path::new(&root),
+            &note_path,
+            content.as_deref().unwrap_or(""),
+        )
+    });
+    Ok(match result {
+        Ok(saved) => CommandResult::success(saved),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultRename")]
+pub async fn markdown_vault_rename(
+    root: String,
+    from_path: String,
+    to_path: String,
+) -> Result<CommandResult<markdown_vault::NoteSummary>, String> {
+    let result = db::with_db(|conn| {
+        markdown_vault::rename_note(conn, Path::new(&root), &from_path, &to_path)
+    });
+    Ok(match result {
+        Ok(note) => CommandResult::success(note),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
+#[tauri::command(rename_all = "camelCase", rename = "markdownVaultTrash")]
+pub async fn markdown_vault_trash(
+    root: String,
+    note_path: String,
+) -> Result<CommandResult<()>, String> {
+    let result = db::with_db(|conn| markdown_vault::trash_note(conn, Path::new(&root), &note_path));
+    Ok(match result {
+        Ok(()) => CommandResult::success(()),
+        Err(error) => CommandResult::error(&error),
+    })
+}
+
 #[cfg(desktop)]
 #[tauri::command(rename_all = "camelCase", rename = "markdownVaultMigratePreview")]
 pub async fn markdown_vault_migrate_preview(
