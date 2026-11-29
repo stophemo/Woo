@@ -306,7 +306,8 @@ fn record_op(conn: &Connection, rel: &str, indexed: &IndexedFile) -> Result<(), 
     } else if indexed.old_blocks.is_empty() {
         "create_file"
     } else if indexed.new_blocks.is_empty() {
-        "delete_file"
+        // 文件仍存在，只是被清空；不能当作删除，否则另一端会删掉文件。
+        "replace_blocks"
     } else {
         "replace_blocks"
     };
