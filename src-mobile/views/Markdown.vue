@@ -20,15 +20,19 @@ const activePath = ref('')
 const editorContent = ref('')
 const savedContent = ref('')
 const status = ref('')
+const loadedHash = ref('')
 const loading = ref(false)
 const saving = ref(false)
 const preview = ref(false)
 const permissionGranted = ref(true)
 const permissionChecked = ref(false)
 const editorHost = ref<HTMLElement | null>(null)
+const showNewDialog = ref(false)
+const newName = ref('未命名.md')
 
 let view: EditorView | null = null
 let saveTimer: number | null = null
+let externalTimer: number | null = null
 let suppressEditorUpdate = false
 
 const dirty = computed(() => editorContent.value !== savedContent.value)
@@ -119,6 +123,7 @@ async function saveNow() {
     })
     if (activePath.value === path) {
       savedContent.value = content
+      loadedHash.value = saved.note.contentHash
       status.value = '已保存'
     }
     const index = notes.value.findIndex(note => note.path === path)
@@ -222,6 +227,7 @@ async function openNote(path: string) {
     const content = await invoke<string>('markdownVaultRead', { root: root.value, notePath: path })
     setEditorText(content)
     savedContent.value = content
+    loadedHash.value = notes.value.find(note => note.path === path)?.contentHash || ''
     status.value = '已打开'
   } catch (error: any) {
     status.value = error?.message || '读取失败'
@@ -247,19 +253,54 @@ async function closeNote() {
   await loadNotes()
 }
 
-async function createNote() {
+function openNewDialog() {
   if (!root.value) return
-  const input = window.prompt('新文件名', '未命名.md')
-  if (!input) return
-  let path = input.trim().replace(/^[/\\]+/, '')
+  newName.value = '未命名.md'
+  showNewDialog.value = true
+}
+
+async function confirmCreate() {
+  if (!root.value) return
+  let path = newName.value.trim().replace(/^[/\\]+/, '')
   if (!path) return
   if (!/\.(md|markdown|mdown|mkd|txt)$/i.test(path)) path += '.md'
   try {
     await invoke('markdownVaultCreate', { root: root.value, notePath: path, content: '' })
+    showNewDialog.value = false
     await loadNotes()
     await openNote(path)
   } catch (error: any) {
     showToast(error?.message || '新建失败')
+  }
+}
+
+async function checkExternal() {
+  if (!root.value || !activePath.value || saving.value) return
+  const path = activePath.value
+  try {
+    const list = await invoke<MarkdownNoteSummary[]>('markdownVaultList')
+    notes.value = list
+    const note = list.find(item => item.path === path)
+    if (!note) {
+      activePath.value = ''
+      setEditorText('')
+      savedContent.value = ''
+      loadedHash.value = ''
+      status.value = '文件已在外部删除'
+      return
+    }
+    if (note.contentHash === loadedHash.value) return
+    const content = await invoke<string>('markdownVaultRead', { root: root.value, notePath: path })
+    if (dirty.value || activePath.value !== path) {
+      status.value = '外部已修改，当前有未保存内容'
+      return
+    }
+    setEditorText(content)
+    savedContent.value = content
+    loadedHash.value = note.contentHash
+    status.value = '已从磁盘重新加载'
+  } catch {
+    // 下一轮继续。
   }
 }
 
@@ -289,11 +330,13 @@ onMounted(async () => {
     await loadNotes()
     await startWatch()
   }
+  externalTimer = window.setInterval(() => { void checkExternal() }, 5000)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onVisibilityChange)
   if (saveTimer) window.clearTimeout(saveTimer)
+  if (externalTimer) window.clearInterval(externalTimer)
   if (dirty.value) void saveNow()
   view?.destroy()
   view = null
@@ -323,7 +366,7 @@ onBeforeUnmount(() => {
 
       <div v-if="root" class="md-mobile-toolbar">
         <van-button size="mini" plain :loading="loading" @click="loadNotes">刷新</van-button>
-        <van-button size="mini" plain @click="createNote">新建</van-button>
+        <van-button size="mini" plain @click="openNewDialog">新建</van-button>
         <span class="md-mobile-status">{{ status }}</span>
       </div>
 
@@ -338,6 +381,15 @@ onBeforeUnmount(() => {
         />
       </van-cell-group>
       <van-empty v-else-if="root && !loading" description="还没有 Markdown 文件" />
+
+      <van-dialog
+        v-model:show="showNewDialog"
+        title="新建 Markdown"
+        show-cancel-button
+        @confirm="confirmCreate"
+      >
+        <van-field v-model="newName" label="文件名" placeholder="例如：今天的想法.md" />
+      </van-dialog>
     </template>
 
     <template v-else>
