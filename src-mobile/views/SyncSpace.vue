@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { showToast } from 'vant'
-import { Format, scan } from '@tauri-apps/plugin-barcode-scanner'
+import { checkPermissions, Format, requestPermissions, scan } from '@tauri-apps/plugin-barcode-scanner'
 import webdavSpaceApi, { type WebdavSpaceConfigView } from '../../src/services/webdavSpaceApi'
 import { invoke } from '../../src/services/api'
 import {
@@ -73,6 +73,9 @@ async function scanDevice() {
   notice.value = ''
   error.value = ''
   try {
+    let permission = await checkPermissions()
+    if (permission !== 'granted') permission = await requestPermissions()
+    if (permission !== 'granted') throw new Error('需要相机权限才能扫码')
     const result = await scan({ windowed: false, formats: [Format.QRCode] })
     if (!result?.content) throw new Error('没有识别到二维码')
     await invoke('markdownVaultPairingImport', { payload: result.content })
