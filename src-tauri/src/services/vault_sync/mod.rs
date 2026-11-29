@@ -260,8 +260,7 @@ pub async fn pairing_status(pairing_id: &str) -> Result<PairingStatusView, Strin
     if let Some(claim) = &status.claim {
         let secret = base64url_decode(&pairing_secret)?;
         let claimed_public = base64url_decode(&claim.public_key)?;
-        let session_key =
-            keypair.session_key(&secret, pairing_id, &claimed_public)?;
+        let session_key = keypair.session_key(&secret, pairing_id, &claimed_public)?;
         verification_code = Some(pairing_verification_code(
             &session_key,
             &keypair.public_key_bytes(),
@@ -313,12 +312,7 @@ pub async fn confirm_pairing(pairing_id: &str) -> Result<(), String> {
     let secret = base64url_decode(&pairing_secret)?;
     let session_key = keypair.session_key(&secret, pairing_id, &claimed_public)?;
     let vault_key = decode_vault_key(&config)?;
-    let envelope = seal_pairing_vault_key(
-        &vault_key,
-        &session_key,
-        pairing_id,
-        &claim.device_id,
-    )?;
+    let envelope = seal_pairing_vault_key(&vault_key, &session_key, pairing_id, &claim.device_id)?;
     client
         .confirm_pairing(pairing_id, &envelope)
         .await
@@ -356,11 +350,8 @@ pub async fn begin_join(
     let initiator_public = base64url_decode(&resolved.initiator_public_key)?;
     let secret = base64url_decode(&resolved.pairing_secret)?;
     let session_key = keypair.session_key(&secret, &resolved.pairing_id, &initiator_public)?;
-    let verification_code = pairing_verification_code(
-        &session_key,
-        &initiator_public,
-        &keypair.public_key_bytes(),
-    );
+    let verification_code =
+        pairing_verification_code(&session_key, &initiator_public, &keypair.public_key_bytes());
     let claimed = client
         .claim_pairing(
             &resolved.pairing_id,
@@ -374,17 +365,16 @@ pub async fn begin_join(
         )
         .await
         .map_err(|error| error.to_string())?;
-    *PAIRING.lock().map_err(|_| "配对状态锁已损坏".to_string())? =
-        Some(PendingPairing::Joiner {
-            endpoint,
-            pairing_id: resolved.pairing_id.clone(),
-            pairing_secret: resolved.pairing_secret,
-            keypair,
-            device_token,
-            device_name,
-            vault_id: resolved.vault_id,
-            expires_at: resolved.expires_at,
-        });
+    *PAIRING.lock().map_err(|_| "配对状态锁已损坏".to_string())? = Some(PendingPairing::Joiner {
+        endpoint,
+        pairing_id: resolved.pairing_id.clone(),
+        pairing_secret: resolved.pairing_secret,
+        keypair,
+        device_token,
+        device_name,
+        vault_id: resolved.vault_id,
+        expires_at: resolved.expires_at,
+    });
     Ok(JoinStartView {
         pairing_id: claimed.pairing_id,
         device_id: claimed.device_id,
@@ -500,10 +490,7 @@ fn disable_legacy_sync() {
     }
 }
 
-fn prepare_new_vault_binding(
-    config: &VaultSyncConfig,
-    seed_local: bool,
-) -> Result<(), String> {
+fn prepare_new_vault_binding(config: &VaultSyncConfig, seed_local: bool) -> Result<(), String> {
     // 校验密钥可解码后再落库，避免配置成功但同步时才发现密钥损坏。
     let _ = decode_vault_key(config)?;
     db::with_db(|conn| {
@@ -642,9 +629,7 @@ pub async fn sync_now() -> Result<SyncResult, String> {
         let applied = db::with_db(|conn| store::apply_remote_page(conn, &identity, &data))?;
         if !pending.is_empty() {
             let op_ids: Vec<String> = pending.iter().map(|op| op.op_id.clone()).collect();
-            db::with_db(|conn| {
-                store::acknowledge_operations(conn, &config.device_id, &op_ids)
-            })?;
+            db::with_db(|conn| store::acknowledge_operations(conn, &config.device_id, &op_ids))?;
             pushed += pending.len() as i64;
         }
         pulled += applied as i64;
@@ -685,14 +670,10 @@ async fn resolve_deferred(
             let op_id = format!("chunk:{hash}");
             match client.get_operation(&op_id).await {
                 Ok(data) => {
-                    db::with_db(|conn| {
-                        store::store_remote_chunk(conn, identity, &data.operation)
-                    })?;
+                    db::with_db(|conn| store::store_remote_chunk(conn, identity, &data.operation))?;
                 }
                 Err(error) if error.is_not_found() => {
-                    return Err(
-                        "远端文稿还缺少内容块，等待发送设备补齐后重试".to_string()
-                    );
+                    return Err("远端文稿还缺少内容块，等待发送设备补齐后重试".to_string());
                 }
                 Err(error) => return Err(error.to_string()),
             }

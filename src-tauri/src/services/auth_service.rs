@@ -63,9 +63,7 @@ fn adopt_session(sb_session: &supabase::SupabaseSession) -> Result<(), String> {
     supabase::set_current_session(Some(sb_session.clone()));
 
     if !persisted {
-        log::error!(
-            "[Auth] 会话无法持久化到本机，重启后需要重新登录（请检查数据目录写权限）"
-        );
+        log::error!("[Auth] 会话无法持久化到本机，重启后需要重新登录（请检查数据目录写权限）");
     } else {
         // 读回校验：确认写入内容可被正确解析，避免启动时静默丢失登录态。
         match supabase::read_persisted_session() {
@@ -79,11 +77,7 @@ fn adopt_session(sb_session: &supabase::SupabaseSession) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn sign_up(
-    email: &str,
-    password: &str,
-    username: &str,
-) -> Result<AuthSession, String> {
+pub async fn sign_up(email: &str, password: &str, username: &str) -> Result<AuthSession, String> {
     if email.is_empty() || password.is_empty() || username.is_empty() {
         return Err("邮箱、密码和用户名不能为空".to_string());
     }

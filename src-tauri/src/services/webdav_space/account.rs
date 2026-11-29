@@ -64,7 +64,8 @@ pub(crate) fn normalize_endpoint_with_options(
     let parsed = reqwest::Url::parse(raw).map_err(|_| "WebDAV 地址格式不正确".to_string())?;
     let host = parsed.host_str().ok_or("WebDAV 地址缺少主机名")?;
     let loopback = host == "127.0.0.1" || host == "localhost" || host == "[::1]";
-    if parsed.scheme() != "https" && !(allow_loopback_http && parsed.scheme() == "http" && loopback) {
+    if parsed.scheme() != "https" && !(allow_loopback_http && parsed.scheme() == "http" && loopback)
+    {
         return Err("WebDAV 地址必须使用 HTTPS".to_string());
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -80,8 +81,8 @@ pub fn load_account() -> Result<Option<WebDavAccount>, String> {
     let Some(bytes) = secure::open_file(&account_path(), "account")? else {
         return Ok(None);
     };
-    let account: WebDavAccount = serde_json::from_slice(&bytes)
-        .map_err(|_| "WebDAV 账号配置格式损坏".to_string())?;
+    let account: WebDavAccount =
+        serde_json::from_slice(&bytes).map_err(|_| "WebDAV 账号配置格式损坏".to_string())?;
     Ok(Some(account))
 }
 
@@ -155,8 +156,8 @@ pub fn save_account(
         app_password,
         bound_user: db::current_user_key(),
     };
-    let bytes = serde_json::to_vec(&account)
-        .map_err(|error| format!("序列化 WebDAV 账号失败：{error}"))?;
+    let bytes =
+        serde_json::to_vec(&account).map_err(|error| format!("序列化 WebDAV 账号失败：{error}"))?;
     secure::save_file(&account_path(), "account", &bytes)?;
     log::info!(
         "[WebDAV] 账号已保存 (endpoint={}, username={})",
@@ -197,8 +198,8 @@ pub fn migrate_legacy_account() -> Result<bool, String> {
     let Some(account) = account_from_legacy(&legacy)? else {
         return Ok(false);
     };
-    let bytes = serde_json::to_vec(&account)
-        .map_err(|error| format!("序列化迁移账号失败：{error}"))?;
+    let bytes =
+        serde_json::to_vec(&account).map_err(|error| format!("序列化迁移账号失败：{error}"))?;
     secure::save_file(&account_path(), "account", &bytes)?;
 
     let legacy_path = db::data_dir().join("webdav-config.json");

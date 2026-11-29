@@ -10,8 +10,7 @@ use std::sync::Mutex;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use woo_sync_core::crypto::{
-    aes256_gcm_open, aes256_gcm_seal, base64url_decode, AES256_NONCE_BYTES,
-    AES256_TAG_BYTES,
+    aes256_gcm_open, aes256_gcm_seal, base64url_decode, AES256_NONCE_BYTES, AES256_TAG_BYTES,
 };
 use woo_sync_core::wire::EncryptedEnvelope;
 
@@ -25,13 +24,9 @@ const MAX_NAME_CHARS: usize = 80;
 const MAX_APP_VERSION_CHARS: usize = 32;
 
 /// 设备目录创建成功后在进程内缓存，减少 WebDAV 请求数。
-static READY_DEVICE_ROOTS: Lazy<Mutex<HashSet<String>>> =
-    Lazy::new(|| Mutex::new(HashSet::new()));
+static READY_DEVICE_ROOTS: Lazy<Mutex<HashSet<String>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 
-async fn ensure_devices_root(
-    store: &dyn RemoteStore,
-    vault_id: &str,
-) -> Result<String, String> {
+async fn ensure_devices_root(store: &dyn RemoteStore, vault_id: &str) -> Result<String, String> {
     let root = devices_root(vault_id);
     if READY_DEVICE_ROOTS
         .lock()
@@ -102,24 +97,18 @@ fn valid_device_id(value: &str) -> bool {
             .chars()
             .next()
             .is_some_and(|ch| ch.is_ascii_alphanumeric())
-        && value.chars().all(|ch| {
-            ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | ':' | '-')
-        })
+        && value
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | ':' | '-'))
 }
 
 fn valid_platform(value: &str) -> bool {
-    matches!(
-        value,
-        "macos" | "windows" | "linux" | "android" | "ios"
-    )
+    matches!(value, "macos" | "windows" | "linux" | "android" | "ios")
 }
 
 fn validate_heartbeat(heartbeat: &DeviceHeartbeat) -> Result<(), String> {
     let name_len = heartbeat.name.chars().count();
-    if name_len == 0
-        || name_len > MAX_NAME_CHARS
-        || heartbeat.name.chars().any(char::is_control)
-    {
+    if name_len == 0 || name_len > MAX_NAME_CHARS || heartbeat.name.chars().any(char::is_control) {
         return Err("设备心跳名称无效".to_string());
     }
     if !valid_platform(&heartbeat.platform) {
@@ -148,13 +137,12 @@ fn validate_envelope(envelope: &DeviceEnvelope, expected_device_id: &str) -> Res
     if envelope.device_id != expected_device_id || !valid_device_id(&envelope.device_id) {
         return Err("设备心跳 deviceId 与文件名不一致".to_string());
     }
-    let nonce = base64url_decode(&envelope.nonce)
-        .map_err(|_| "设备心跳 nonce 无效".to_string())?;
+    let nonce = base64url_decode(&envelope.nonce).map_err(|_| "设备心跳 nonce 无效".to_string())?;
     if nonce.len() != AES256_NONCE_BYTES {
         return Err("设备心跳 nonce 长度无效".to_string());
     }
-    let ciphertext = base64url_decode(&envelope.ciphertext)
-        .map_err(|_| "设备心跳密文无效".to_string())?;
+    let ciphertext =
+        base64url_decode(&envelope.ciphertext).map_err(|_| "设备心跳密文无效".to_string())?;
     if ciphertext.len() < AES256_TAG_BYTES || ciphertext.len() > 32 * 1024 {
         return Err("设备心跳密文长度无效".to_string());
     }
@@ -167,8 +155,8 @@ fn decode_envelope(
     device_id: &str,
     vault_key: &[u8; 32],
 ) -> Result<DeviceView, String> {
-    let envelope: DeviceEnvelope = serde_json::from_slice(bytes)
-        .map_err(|_| "设备心跳信封格式损坏".to_string())?;
+    let envelope: DeviceEnvelope =
+        serde_json::from_slice(bytes).map_err(|_| "设备心跳信封格式损坏".to_string())?;
     validate_envelope(&envelope, device_id)?;
     let plaintext = aes256_gcm_open(
         &EncryptedEnvelope {
@@ -179,8 +167,8 @@ fn decode_envelope(
         aad(vault_id, device_id).as_bytes(),
     )
     .map_err(|_| "设备心跳无法解密".to_string())?;
-    let heartbeat: DeviceHeartbeat = serde_json::from_slice(&plaintext)
-        .map_err(|_| "设备心跳明文格式损坏".to_string())?;
+    let heartbeat: DeviceHeartbeat =
+        serde_json::from_slice(&plaintext).map_err(|_| "设备心跳明文格式损坏".to_string())?;
     validate_heartbeat(&heartbeat)?;
     Ok(DeviceView {
         device_id: device_id.to_string(),
@@ -210,8 +198,8 @@ pub async fn write_heartbeat(
         app_version: env!("CARGO_PKG_VERSION").to_string(),
     };
     validate_heartbeat(&heartbeat)?;
-    let plaintext = serde_json::to_vec(&heartbeat)
-        .map_err(|error| format!("序列化设备心跳失败：{error}"))?;
+    let plaintext =
+        serde_json::to_vec(&heartbeat).map_err(|error| format!("序列化设备心跳失败：{error}"))?;
     let sealed = aes256_gcm_seal(
         &plaintext,
         &vault_key,

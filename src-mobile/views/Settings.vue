@@ -194,6 +194,7 @@ async function beforePwdClose(action: string) {
 
     <!-- 数据 -->
     <van-cell-group inset title="数据">
+      <van-cell title="Markdown 文件库" is-link icon="notes-o" @click="router.push('/markdown')" />
       <van-cell title="回收站" is-link icon="delete-o" @click="router.push('/trash')" />
     </van-cell-group>
 

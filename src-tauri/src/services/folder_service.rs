@@ -216,7 +216,11 @@ pub fn delete_folder(folder_id: &str) -> Result<(), String> {
         ids.push(folder_id.to_string());
 
         let now = now_str();
-        let placeholders: Vec<String> = ids.iter().enumerate().map(|(i, _)| format!("?{}", i + 1)).collect();
+        let placeholders: Vec<String> = ids
+            .iter()
+            .enumerate()
+            .map(|(i, _)| format!("?{}", i + 1))
+            .collect();
         let placeholders_str = placeholders.join(",");
 
         // 1. Move documents to trash
@@ -238,10 +242,14 @@ pub fn delete_folder(folder_id: &str) -> Result<(), String> {
         );
         let trash_count: i32 = {
             let mut stmt2 = conn.prepare(&sql2).unwrap();
-            let params_only_ids: Vec<&dyn rusqlite::types::ToSql> =
-                ids.iter().map(|id| id as &dyn rusqlite::types::ToSql).collect();
+            let params_only_ids: Vec<&dyn rusqlite::types::ToSql> = ids
+                .iter()
+                .map(|id| id as &dyn rusqlite::types::ToSql)
+                .collect();
             stmt2
-                .query_row(rusqlite::params_from_iter(params_only_ids), |row| row.get(0))
+                .query_row(rusqlite::params_from_iter(params_only_ids), |row| {
+                    row.get(0)
+                })
                 .unwrap_or(0)
         };
 

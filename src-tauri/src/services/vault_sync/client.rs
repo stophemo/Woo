@@ -214,7 +214,9 @@ impl WorkerClient {
             service: String,
             version: String,
         }
-        let data: HealthData = self.send(reqwest::Method::GET, "/health", None::<&()>, false).await?;
+        let data: HealthData = self
+            .send(reqwest::Method::GET, "/health", None::<&()>, false)
+            .await?;
         Ok(format!("{} {}", data.service, data.version))
     }
 
@@ -299,10 +301,7 @@ impl WorkerClient {
         .await
     }
 
-    pub async fn pairing_status(
-        &self,
-        pairing_id: &str,
-    ) -> Result<PairingStatusData, WorkerError> {
+    pub async fn pairing_status(&self, pairing_id: &str) -> Result<PairingStatusData, WorkerError> {
         self.send::<PairingStatusData, ()>(
             reqwest::Method::GET,
             &format!("/v1/pairings/{pairing_id}"),
@@ -325,9 +324,7 @@ impl WorkerClient {
         self.send(
             reqwest::Method::POST,
             &format!("/v1/pairings/{pairing_id}/confirm"),
-            Some(&Body {
-                vault_key_envelope,
-            }),
+            Some(&Body { vault_key_envelope }),
             true,
         )
         .await
@@ -371,13 +368,8 @@ impl WorkerClient {
     }
 
     pub async fn list_devices(&self) -> Result<DeviceListData, WorkerError> {
-        self.send::<DeviceListData, ()>(
-            reqwest::Method::GET,
-            "/v1/devices",
-            None::<&()>,
-            true,
-        )
-        .await
+        self.send::<DeviceListData, ()>(reqwest::Method::GET, "/v1/devices", None::<&()>, true)
+            .await
     }
 
     pub async fn revoke_device(&self, device_id: &str) -> Result<(), WorkerError> {
@@ -471,15 +463,11 @@ impl WorkerClient {
             message: format!("读取同步服务响应失败：{error}"),
             details: Value::Null,
         })?;
-        let envelope: Envelope<T> = serde_json::from_str(&text).map_err(|error| {
-            WorkerError {
-                status,
-                code: "INVALID_RESPONSE".to_string(),
-                message: format!(
-                    "同步服务返回了无法识别的内容（HTTP {status}）：{error}"
-                ),
-                details: Value::String(text.chars().take(200).collect()),
-            }
+        let envelope: Envelope<T> = serde_json::from_str(&text).map_err(|error| WorkerError {
+            status,
+            code: "INVALID_RESPONSE".to_string(),
+            message: format!("同步服务返回了无法识别的内容（HTTP {status}）：{error}"),
+            details: Value::String(text.chars().take(200).collect()),
         })?;
         if !envelope.ok || !(200..300).contains(&status) {
             let error = envelope.error.unwrap_or(ApiErrorBody {
@@ -545,9 +533,8 @@ mod tests {
         let token = created.device.token.clone();
 
         let initiator = WorkerClient::new(endpoint, Some(&token)).unwrap();
-        let initiator_public = base64url_encode(
-            &woo_sync_core::crypto::random_bytes::<32>().unwrap(),
-        );
+        let initiator_public =
+            base64url_encode(&woo_sync_core::crypto::random_bytes::<32>().unwrap());
         let pairing = initiator
             .create_pairing_code(&initiator_public)
             .await
@@ -559,12 +546,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resolved.vault_id, created.vault_id);
-        let joiner_token = base64url_encode(
-            &woo_sync_core::crypto::random_bytes::<32>().unwrap(),
-        );
-        let joiner_public = base64url_encode(
-            &woo_sync_core::crypto::random_bytes::<32>().unwrap(),
-        );
+        let joiner_token = base64url_encode(&woo_sync_core::crypto::random_bytes::<32>().unwrap());
+        let joiner_public = base64url_encode(&woo_sync_core::crypto::random_bytes::<32>().unwrap());
         let claimed = WorkerClient::new(endpoint, None)
             .unwrap()
             .claim_pairing(
@@ -580,10 +563,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(claimed.status, "claimed");
-        let status = initiator
-            .pairing_status(&pairing.pairing_id)
-            .await
-            .unwrap();
+        let status = initiator.pairing_status(&pairing.pairing_id).await.unwrap();
         assert_eq!(status.status, "claimed");
         assert_eq!(status.claim.unwrap().name, "Rust 测试手机");
         let envelope = EncryptedEnvelope {
@@ -597,11 +577,7 @@ mod tests {
         assert_eq!(confirmed.status, "confirmed");
         let result = WorkerClient::new(endpoint, None)
             .unwrap()
-            .pairing_result(
-                &pairing.pairing_id,
-                &resolved.pairing_secret,
-                &joiner_token,
-            )
+            .pairing_result(&pairing.pairing_id, &resolved.pairing_secret, &joiner_token)
             .await
             .unwrap();
         assert_eq!(result.status, "confirmed");

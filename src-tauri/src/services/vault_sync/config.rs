@@ -131,9 +131,7 @@ pub fn is_configured(config: &VaultSyncConfig) -> bool {
 }
 
 pub fn config_is_active(config: &VaultSyncConfig) -> bool {
-    config.enabled
-        && is_configured(config)
-        && config.bound_user == db::current_user_key()
+    config.enabled && is_configured(config) && config.bound_user == db::current_user_key()
 }
 
 pub fn is_enabled() -> bool {
@@ -158,8 +156,7 @@ pub fn normalize_endpoint(value: &str) -> Result<String, String> {
     if raw.is_empty() {
         return Err("请填写同步服务地址".to_string());
     }
-    let parsed = reqwest::Url::parse(raw)
-        .map_err(|_| "同步服务地址无效".to_string())?;
+    let parsed = reqwest::Url::parse(raw).map_err(|_| "同步服务地址无效".to_string())?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
         return Err("同步服务地址不能包含用户名或密码".to_string());
     }
@@ -196,8 +193,7 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
         file.sync_all()
             .map_err(|error| format!("写入同步空间配置失败：{error}"))?;
     }
-    std::fs::rename(&temp, path)
-        .map_err(|error| format!("保存同步空间配置失败：{error}"))
+    std::fs::rename(&temp, path).map_err(|error| format!("保存同步空间配置失败：{error}"))
 }
 
 #[cfg(test)]

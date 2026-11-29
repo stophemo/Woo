@@ -134,10 +134,7 @@ fn load_master_key() -> Result<[u8; MASTER_KEY_BYTES], String> {
         match keyring_master_key() {
             Ok(key) => return Ok(key),
             Err(error) => {
-                log::warn!(
-                    "[WebDAV] 系统钥匙串不可用，改用应用私有密钥文件：{}",
-                    error
-                );
+                log::warn!("[WebDAV] 系统钥匙串不可用，改用应用私有密钥文件：{}", error);
             }
         }
     }
@@ -150,8 +147,8 @@ pub fn open_file(path: &Path, purpose: &str) -> Result<Option<Vec<u8>>, String> 
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(format!("读取同步凭据失败：{error}")),
     };
-    let file: EncryptedFile = serde_json::from_slice(&bytes)
-        .map_err(|_| "同步凭据文件格式损坏".to_string())?;
+    let file: EncryptedFile =
+        serde_json::from_slice(&bytes).map_err(|_| "同步凭据文件格式损坏".to_string())?;
     if file.version != FILE_VERSION {
         return Err("同步凭据来自更新版本的应用，请先升级".to_string());
     }
@@ -161,9 +158,8 @@ pub fn open_file(path: &Path, purpose: &str) -> Result<Option<Vec<u8>>, String> 
         nonce: file.nonce,
     };
     let aad = format!("woo-webdav-store-v1|{purpose}");
-    let plaintext = aes256_gcm_open(&envelope, &key, aad.as_bytes()).map_err(|_| {
-        "同步凭据无法解密：系统钥匙串可能已重置，请重新配置 WebDAV".to_string()
-    })?;
+    let plaintext = aes256_gcm_open(&envelope, &key, aad.as_bytes())
+        .map_err(|_| "同步凭据无法解密：系统钥匙串可能已重置，请重新配置 WebDAV".to_string())?;
     Ok(Some(plaintext.to_vec()))
 }
 
@@ -176,8 +172,8 @@ pub fn save_file(path: &Path, purpose: &str, plaintext: &[u8]) -> Result<(), Str
         nonce: envelope.nonce,
         ciphertext: envelope.ciphertext,
     };
-    let bytes = serde_json::to_vec_pretty(&file)
-        .map_err(|error| format!("序列化同步凭据失败：{error}"))?;
+    let bytes =
+        serde_json::to_vec_pretty(&file).map_err(|error| format!("序列化同步凭据失败：{error}"))?;
     write_private(path, &bytes)
 }
 
@@ -204,8 +200,7 @@ mod tests {
         let path = temp_path("account.enc.json");
         let key = random_vault_key().unwrap();
         let aad = b"woo-webdav-store-v1|account";
-        let envelope =
-            aes256_gcm_seal(br#"{"password":"secret"}"#, &key, None, aad).unwrap();
+        let envelope = aes256_gcm_seal(br#"{"password":"secret"}"#, &key, None, aad).unwrap();
         let file = EncryptedFile {
             version: 1,
             nonce: envelope.nonce,

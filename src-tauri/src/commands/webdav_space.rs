@@ -3,8 +3,7 @@ use crate::services::sync_engine::SyncResult;
 use crate::services::webdav_space;
 
 #[tauri::command(rename_all = "camelCase", rename = "webdavSpaceGetConfig")]
-pub async fn webdav_space_get_config(
-) -> CommandResult<webdav_space::WebdavSpaceConfigView> {
+pub async fn webdav_space_get_config() -> CommandResult<webdav_space::WebdavSpaceConfigView> {
     match webdav_space::get_config().await {
         Ok(view) => CommandResult::success(view),
         Err(message) => CommandResult::error(&message),
@@ -32,9 +31,7 @@ pub fn webdav_space_export_config(include_password: bool) -> CommandResult<Strin
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "webdavSpaceParseConfig")]
-pub fn webdav_space_parse_config(
-    payload: String,
-) -> CommandResult<webdav_space::ImportConfigView> {
+pub fn webdav_space_parse_config(payload: String) -> CommandResult<webdav_space::ImportConfigView> {
     match webdav_space::parse_config(&payload) {
         Ok(view) => CommandResult::success(view),
         Err(message) => CommandResult::error(&message),
@@ -76,8 +73,7 @@ pub async fn webdav_space_sync_now() -> CommandResult<SyncResult> {
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "webdavSpaceStartOffer")]
-pub async fn webdav_space_start_offer(
-) -> CommandResult<webdav_space::pairing::PairingStartView> {
+pub async fn webdav_space_start_offer() -> CommandResult<webdav_space::pairing::PairingStartView> {
     match webdav_space::start_offer().await {
         Ok(view) => CommandResult::success(view),
         Err(message) => CommandResult::error(&message),
@@ -106,8 +102,7 @@ pub async fn webdav_space_preview_offer(
 }
 
 #[tauri::command(rename_all = "camelCase", rename = "webdavSpaceListDevices")]
-pub async fn webdav_space_list_devices(
-) -> CommandResult<Vec<webdav_space::devices::DeviceView>> {
+pub async fn webdav_space_list_devices() -> CommandResult<Vec<webdav_space::devices::DeviceView>> {
     match webdav_space::list_devices().await {
         Ok(devices) => CommandResult::success(devices),
         Err(message) => CommandResult::error(&message),

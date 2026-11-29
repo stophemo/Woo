@@ -265,7 +265,10 @@ async fn push_changes(
 // ===================== Pull Logic =====================
 
 /// Get the set of column names that exist in the local table.
-fn get_local_columns_conn(conn: &rusqlite::Connection, table: &str) -> Result<HashSet<String>, String> {
+fn get_local_columns_conn(
+    conn: &rusqlite::Connection,
+    table: &str,
+) -> Result<HashSet<String>, String> {
     let sql = format!("PRAGMA table_info({})", table);
     let mut stmt = conn
         .prepare(&sql)

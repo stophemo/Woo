@@ -129,20 +129,12 @@ pub struct RemoteEntry {
 pub trait RemoteStore: Send + Sync {
     async fn list(&self, path: &str) -> Result<Vec<RemoteEntry>, RemoteError>;
     async fn get(&self, path: &str) -> Result<Option<Vec<u8>>, RemoteError>;
-    async fn put(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        if_none_match: bool,
-    ) -> Result<(), RemoteError>;
+    async fn put(&self, path: &str, bytes: &[u8], if_none_match: bool) -> Result<(), RemoteError>;
     async fn delete(&self, path: &str) -> Result<(), RemoteError>;
     async fn mkcol(&self, path: &str) -> Result<(), RemoteError>;
 }
 
-pub async fn ensure_collection(
-    store: &dyn RemoteStore,
-    path: &str,
-) -> Result<(), RemoteError> {
+pub async fn ensure_collection(store: &dyn RemoteStore, path: &str) -> Result<(), RemoteError> {
     let mut current = String::new();
     for segment in path.split('/').filter(|segment| !segment.is_empty()) {
         if !current.is_empty() {
@@ -171,8 +163,8 @@ impl WebdavClient {
         retry_base: Duration,
     ) -> Result<Self, String> {
         let endpoint = normalize_endpoint_with_options(endpoint, allow_loopback_http)?;
-        let base = reqwest::Url::parse(&endpoint)
-            .map_err(|_| "WebDAV 地址格式不正确".to_string())?;
+        let base =
+            reqwest::Url::parse(&endpoint).map_err(|_| "WebDAV 地址格式不正确".to_string())?;
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(concat!("Woo/", env!("CARGO_PKG_VERSION"), " WebDAV"))
@@ -285,7 +277,9 @@ impl WebdavClient {
                     let body = response
                         .bytes()
                         .await
-                        .map_err(|error| RemoteError::Other(format!("读取 WebDAV 响应失败：{error}")))?
+                        .map_err(|error| {
+                            RemoteError::Other(format!("读取 WebDAV 响应失败：{error}"))
+                        })?
                         .to_vec();
                     return Ok((status, body, location));
                 }
@@ -304,9 +298,9 @@ impl WebdavClient {
             StatusCode::NOT_FOUND => RemoteError::NotFound,
             StatusCode::CONFLICT => RemoteError::Conflict,
             StatusCode::PRECONDITION_FAILED => RemoteError::Conflict,
-            StatusCode::INSUFFICIENT_STORAGE => RemoteError::Other(
-                "云盘空间不足，请清理空间或更换 WebDAV 账号".to_string(),
-            ),
+            StatusCode::INSUFFICIENT_STORAGE => {
+                RemoteError::Other("云盘空间不足，请清理空间或更换 WebDAV 账号".to_string())
+            }
             _ => RemoteError::Other(format!(
                 "WebDAV 请求失败（{}）：HTTP {}",
                 action,
@@ -315,7 +309,11 @@ impl WebdavClient {
         }
     }
 
-    fn parse_propfind(&self, requested_path: &str, xml: &str) -> Result<Vec<RemoteEntry>, RemoteError> {
+    fn parse_propfind(
+        &self,
+        requested_path: &str,
+        xml: &str,
+    ) -> Result<Vec<RemoteEntry>, RemoteError> {
         let document = roxmltree::Document::parse(xml)
             .map_err(|error| RemoteError::Other(format!("解析 WebDAV 目录失败：{error}")))?;
         let requested_name = requested_path
@@ -398,12 +396,7 @@ impl RemoteStore for WebdavClient {
         Ok(Some(body))
     }
 
-    async fn put(
-        &self,
-        path: &str,
-        bytes: &[u8],
-        if_none_match: bool,
-    ) -> Result<(), RemoteError> {
+    async fn put(&self, path: &str, bytes: &[u8], if_none_match: bool) -> Result<(), RemoteError> {
         let (status, _, _) = self
             .send(
                 Method::PUT,
@@ -453,7 +446,9 @@ impl RemoteStore for WebdavClient {
 impl WebdavClient {
     /// 测试连接：确保 v1 可创建，再写入/删除一个探针文件。
     pub async fn test_connection(&self) -> Result<String, String> {
-        ensure_collection(self, "v1").await.map_err(|error| error.to_string())?;
+        ensure_collection(self, "v1")
+            .await
+            .map_err(|error| error.to_string())?;
         let path = format!("v1/woo-write-test-{}.json", uuid::Uuid::new_v4());
         self.put(&path, br#"{"ok":true}"#, false)
             .await
@@ -568,10 +563,7 @@ pub(crate) mod test_support {
         }
 
         async fn delete(&self, path: &str) -> Result<(), RemoteError> {
-            self.files
-                .lock()
-                .unwrap()
-                .remove(path.trim_matches('/'));
+            self.files.lock().unwrap().remove(path.trim_matches('/'));
             Ok(())
         }
 
@@ -603,14 +595,8 @@ mod tests {
             ("https://dav.example.com", "/v1/vault-a/ops/"),
         ];
         for (endpoint, expected) in cases {
-            let client = WebdavClient::new(
-                endpoint,
-                "user",
-                "password",
-                false,
-                Duration::ZERO,
-            )
-            .unwrap();
+            let client =
+                WebdavClient::new(endpoint, "user", "password", false, Duration::ZERO).unwrap();
             let url = client.url_for("v1/vault-a/ops", true).unwrap();
             assert_eq!(url.path(), expected, "endpoint={endpoint}");
         }
@@ -659,8 +645,11 @@ mod tests {
             request
                 .respond(
                     tiny_http::Response::empty(302).with_header(
-                        tiny_http::Header::from_bytes(&b"Location"[..], &b"https://evil.example/"[..])
-                            .unwrap(),
+                        tiny_http::Header::from_bytes(
+                            &b"Location"[..],
+                            &b"https://evil.example/"[..],
+                        )
+                        .unwrap(),
                     ),
                 )
                 .unwrap();
@@ -691,9 +680,7 @@ mod tests {
                     ""
                 };
                 request
-                    .respond(
-                        tiny_http::Response::from_string(body).with_status_code(status),
-                    )
+                    .respond(tiny_http::Response::from_string(body).with_status_code(status))
                     .unwrap();
             }
         });

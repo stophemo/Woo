@@ -45,6 +45,11 @@ const router = createRouter({
       component: () => import('../views/SyncSpace.vue'),
     },
     {
+      path: '/markdown',
+      name: 'markdown-vault',
+      component: () => import('../views/Markdown.vue'),
+    },
+    {
       path: '/font',
       name: 'font-settings',
       component: () => import('../views/FontSettings.vue'),
