@@ -7,8 +7,6 @@ pub mod pairing;
 pub mod recovery;
 pub mod sync;
 
-#[cfg(desktop)]
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
