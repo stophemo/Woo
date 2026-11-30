@@ -28,44 +28,6 @@
     </div>
 
     <div class="md-vault-box">
-      <h4>迁移旧笔记</h4>
-      <p class="md-vault-help">
-        把当前数据库里的 HTML 笔记导出为 Markdown 文件。原数据库不会被修改。
-      </p>
-      <div class="md-vault-actions">
-        <button class="md-vault-btn" :disabled="busy" @click="pickMigrateTarget">选择目标文件夹</button>
-        <button class="md-vault-btn" :disabled="busy || !migrateTarget" @click="previewMigration">
-          预览
-        </button>
-        <button
-          class="md-vault-btn danger"
-          :disabled="busy || !migrateTarget || !preview || preview.total === 0"
-          @click="runMigration"
-        >
-          开始迁移
-        </button>
-      </div>
-      <p v-if="migrateTarget" class="md-vault-path">目标：{{ migrateTarget }}</p>
-      <div v-if="preview" class="md-vault-preview">
-        <p>
-          共 {{ preview.total }} 篇，可写入 {{ preview.willWrite }} 篇，冲突
-          {{ preview.conflicts }} 篇，警告 {{ preview.warnings }} 条。
-        </p>
-        <ul>
-          <li v-for="item in preview.items.slice(0, 8)" :key="item.path">
-            {{ item.path }}
-            <span v-if="item.warning" class="md-vault-warning">（{{ item.warning }}）</span>
-          </li>
-        </ul>
-        <p v-if="preview.items.length > 8" class="md-vault-help">
-          仅显示前 8 条，共 {{ preview.items.length }} 条。
-        </p>
-      </div>
-      <p v-if="migrateNotice" class="md-vault-notice">{{ migrateNotice }}</p>
-      <p v-if="migrateError" class="md-vault-error">{{ migrateError }}</p>
-    </div>
-
-    <div class="md-vault-box">
       <h4>恢复码</h4>
       <p class="md-vault-help">
         恢复码只在本地生成和保存，不会以明文上传云端。设备全部丢失时，用它从云端恢复。
@@ -129,37 +91,11 @@ interface ScanSummary {
   skipped: number
 }
 
-interface MigrateItem {
-  title: string
-  path: string
-  status: string
-  warning?: string | null
-}
-
-interface MigratePreview {
-  total: number
-  willWrite: number
-  conflicts: number
-  warnings: number
-  items: MigrateItem[]
-}
-
-interface MigrateReport {
-  written: number
-  skipped: number
-  failed: number
-  errors: string[]
-}
-
 const ROOT_KEY = 'woo.markdownVault.root'
 const root = ref(localStorage.getItem(ROOT_KEY) || '')
-const migrateTarget = ref('')
-const preview = ref<MigratePreview | null>(null)
 const busy = ref(false)
 const notice = ref('')
 const error = ref('')
-const migrateNotice = ref('')
-const migrateError = ref('')
 const watching = ref(false)
 const syncNotice = ref('')
 const recoveryCode = ref('')
@@ -325,52 +261,6 @@ async function scan() {
   }
 }
 
-async function pickMigrateTarget() {
-  const picked = await open({ directory: true, multiple: false, title: '选择迁移目标文件夹' })
-  if (typeof picked === 'string') {
-    migrateTarget.value = picked
-    preview.value = null
-    migrateNotice.value = ''
-    migrateError.value = ''
-  }
-}
-
-async function previewMigration() {
-  if (!migrateTarget.value || busy.value) return
-  busy.value = true
-  migrateNotice.value = ''
-  migrateError.value = ''
-  try {
-    preview.value = await invoke<MigratePreview>('markdownVaultMigratePreview', {
-      target: migrateTarget.value,
-    })
-  } catch (err: any) {
-    migrateError.value = err?.message || '预览失败'
-  } finally {
-    busy.value = false
-  }
-}
-
-async function runMigration() {
-  if (!migrateTarget.value || busy.value) return
-  if (!window.confirm('将把数据库中的笔记写入目标文件夹，已存在的文件会跳过。继续吗？')) return
-  busy.value = true
-  migrateNotice.value = ''
-  migrateError.value = ''
-  try {
-    const report = await invoke<MigrateReport>('markdownVaultMigrate', {
-      target: migrateTarget.value,
-    })
-    migrateNotice.value = `迁移完成：写入 ${report.written}，跳过 ${report.skipped}，失败 ${report.failed}。`
-    if (report.errors.length > 0) {
-      migrateError.value = report.errors.slice(0, 3).join('；')
-    }
-  } catch (err: any) {
-    migrateError.value = err?.message || '迁移失败'
-  } finally {
-    busy.value = false
-  }
-}
 </script>
 
 <style scoped>

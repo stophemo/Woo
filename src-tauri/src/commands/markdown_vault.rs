@@ -1,6 +1,6 @@
 //! 原生 Markdown 文件库命令。
 //!
-//! 0.9.0 只提供本地索引/读写/迁移，不改变现有 WebDAV 同步。
+//! 原生 Markdown 文件库：索引、读写和增量同步。
 
 use std::path::Path;
 
@@ -99,33 +99,6 @@ pub async fn markdown_vault_trash(
     let result = db::with_db(|conn| markdown_vault::trash_note(conn, Path::new(&root), &note_path));
     Ok(match result {
         Ok(()) => CommandResult::success(()),
-        Err(error) => CommandResult::error(&error),
-    })
-}
-
-#[cfg(desktop)]
-#[tauri::command(rename_all = "camelCase", rename = "markdownVaultMigratePreview")]
-pub async fn markdown_vault_migrate_preview(
-    target: String,
-) -> Result<CommandResult<markdown_vault::migrate::MigratePreview>, String> {
-    let result = db::with_db(|conn| markdown_vault::migrate::preview(conn, Path::new(&target)));
-    Ok(match result {
-        Ok(preview) => CommandResult::success(preview),
-        Err(error) => CommandResult::error(&error),
-    })
-}
-
-#[cfg(desktop)]
-#[tauri::command(rename_all = "camelCase", rename = "markdownVaultMigrate")]
-pub async fn markdown_vault_migrate(
-    target: String,
-    overwrite: Option<bool>,
-) -> Result<CommandResult<markdown_vault::migrate::MigrateReport>, String> {
-    let result = db::with_db(|conn| {
-        markdown_vault::migrate::execute(conn, Path::new(&target), overwrite.unwrap_or(false))
-    });
-    Ok(match result {
-        Ok(report) => CommandResult::success(report),
         Err(error) => CommandResult::error(&error),
     })
 }

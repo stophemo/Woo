@@ -1,4 +1,4 @@
-//! 原生 Markdown 文件库：块切分、索引、读写与（桌面端）迁移。
+//! 原生 Markdown 文件库：块切分、索引、读写和增量同步。
 //!
 //! 本地 `.md` 是事实源，SQLite 只保存块与索引；本模块不改变现有 WebDAV 同步。
 
@@ -8,7 +8,6 @@ pub mod recovery;
 pub mod sync;
 
 #[cfg(desktop)]
-pub mod migrate;
 
 use std::collections::HashSet;
 use std::fs;
